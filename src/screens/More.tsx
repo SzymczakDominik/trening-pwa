@@ -4,6 +4,7 @@ import { useNav } from '../nav';
 import { todayStr } from '../lib/calc';
 import { supabase, type SyncState } from '../lib/sync';
 import { Icon, NumInput, Seg, TopBar, toast, kgFmt } from '../components/ui';
+import { clearWall, setLook, setWallFromFile, useLook, type ThemePref } from '../lib/appearance';
 import type { Session as AuthSession } from '@supabase/supabase-js';
 import type { AppData } from '../types';
 
@@ -33,6 +34,7 @@ export function MoreScreen({ sync }: { sync: SyncInfo }) {
         <Item icon="edit" t="Ustawienia" d="Profil, dźwięki, kopia zapasowa" onClick={() => push({ name: 'settings' })} />
         <Item icon="share" t="Zainstaluj na iPhonie" d="Ikona na ekranie początkowym" onClick={() => push({ name: 'install' })} />
       </div>
+      <AppearanceCard />
       <p className="xs muted mt24" style={{ textAlign: 'center' }}>FORMA · v1.0 · dane zapisują się na urządzeniu{sync.auth?.user ? ' i w chmurze' : ''}</p>
     </div>
   );
@@ -247,6 +249,35 @@ export function Tools() {
         </>}
       </div>
       <p className="xs muted mt12">Wyniki są orientacyjne i nie zastępują konsultacji ze specjalistą.</p>
+    </div>
+  );
+}
+
+function AppearanceCard() {
+  const { look, hasWall } = useLook();
+  return (
+    <div className="card mt16 stack">
+      <div className="bold">Wygląd</div>
+      <div>
+        <div className="xs muted" style={{ marginBottom: 6 }}>Motyw</div>
+        <Seg<ThemePref> value={look.theme} options={[{ v: 'auto', l: 'Auto' }, { v: 'dark', l: 'Ciemny' }, { v: 'light', l: 'Jasny' }]} onChange={(v) => setLook({ theme: v })} />
+      </div>
+      <div>
+        <div className="xs muted" style={{ marginBottom: 6 }}>Styl kafelków</div>
+        <Seg<'off' | 'on'> value={look.glass ? 'on' : 'off'} options={[{ v: 'off', l: 'Klasyczny' }, { v: 'on', l: 'Szkło' }]} onChange={(v) => setLook({ glass: v === 'on' })} />
+      </div>
+      {look.glass && (
+        <div>
+          <div className="xs muted" style={{ marginBottom: 6 }}>Tło (rozmyte zdjęcie, np. zrzut ekranu tapety)</div>
+          <div className="row">
+            <label className="btn sm grow" style={{ cursor: 'pointer' }}>
+              <Icon name="plus" size={16} /> {hasWall ? 'Zmień zdjęcie' : 'Wybierz zdjęcie'}
+              <input type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) toast((await setWallFromFile(f)) ? 'Tło ustawione' : 'Nie udało się wczytać zdjęcia'); }} />
+            </label>
+            {hasWall && <button className="btn sm ghost" onClick={clearWall}>Usuń</button>}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
