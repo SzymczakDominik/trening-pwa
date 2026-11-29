@@ -60,7 +60,7 @@ export function Today() {
       </motion.div>
 
       {active ? (
-        <motion.div {...rise(1)} className="card mt16" style={{ borderColor: 'rgba(200,245,96,.4)' }}>
+        <motion.div {...rise(1)} className="card mt16" style={{ borderColor: 'rgba(var(--accent-rgb),.4)' }}>
           <div className="row">
             <Ring value={activeTotal ? activeDone / activeTotal : 0} size={64} stroke={7}>
               <span className="num bold" style={{ fontFamily: 'var(--display)' }}>{activeDone}/{activeTotal}</span>

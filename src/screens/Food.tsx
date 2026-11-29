@@ -121,7 +121,7 @@ export function FoodScreen() {
       </div>
 
       {!goals && (
-        <button className="card mt12 row" style={{ width: '100%', textAlign: 'left', borderColor: 'rgba(200,245,96,.35)' }} onClick={() => push({ name: 'foodSetup' })}>
+        <button className="card mt12 row" style={{ width: '100%', textAlign: 'left', borderColor: 'rgba(var(--accent-rgb),.35)' }} onClick={() => push({ name: 'foodSetup' })}>
           <div className="badge"><Icon name="target" size={18} /></div>
           <div className="grow"><div className="bold">Ustaw dzienny cel</div><div className="small muted">4 krótkie kroki – wyliczymy kcal, białko, węgle i tłuszcz</div></div>
           <Icon name="right" />

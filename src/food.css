@@ -85,7 +85,7 @@
 .stepwrap { min-height: 360px; }
 .opt { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; padding: 15px 16px; border-radius: 18px; background: var(--surface); border: 1.5px solid var(--line); transition: border-color .2s, background .2s, transform .12s; }
 .opt:active { transform: scale(.98); }
-.opt.on { border-color: var(--accent); background: rgba(200,245,96,.07); }
+.opt.on { border-color: var(--accent); background: rgba(var(--accent-rgb),.07); }
 .opt .dotr { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line2); flex: none; display: flex; align-items: center; justify-content: center; color: var(--accent-ink); }
 .opt.on .dotr { background: var(--accent); border-color: var(--accent); }
 .empty { text-align: center; color: var(--muted); padding: 28px 12px; font-size: 14px; }
