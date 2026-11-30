@@ -44,7 +44,7 @@ interface State {
   deleteBody(id: string): void;
   addCustomExercise(e: Exercise): void;
   setNutritionPlan(p: Omit<NutritionPlan, 'updatedAt'>): void;
-  addFoodEntry(e: { date: string; meal: MealKey; name: string; brand?: string; grams: number; n: Per100; foodId?: string }): void;
+  addFoodEntry(e: { date: string; meal: MealKey; name: string; brand?: string; grams: number; n: Per100; foodId?: string; portion?: { label: string; g: number } }): void;
   updateFoodEntry(id: string, patch: Partial<Pick<FoodEntry, 'grams' | 'meal' | 'date'>>): void;
   deleteFoodEntry(id: string): void;
   saveCustomFood(f: Food): void;

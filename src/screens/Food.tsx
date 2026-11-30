@@ -4,12 +4,13 @@ import '../food.css';
 import { useStore } from '../lib/store';
 import { useNav } from '../nav';
 import { addDays, DAY_SHORT, fromStr, mondayOf, MONTHS_GEN, todayStr, DAY_LONG, weekday, workoutKcal } from '../lib/calc';
-import { ACTIVITY, MEALS, MODES, computeGoals, dayEntries, dayWater, entryMacros, r0, sumEntries } from '../lib/nutrition';
+import { ACTIVITY, MEALS, MODES, computeGoals, splitOf, dayEntries, dayWater, entryMacros, r0, sumEntries } from '../lib/nutrition';
 import { useHealth } from '../lib/health';
 import { Icon, NumInput, Ring, Seg, Sheet, Stepper, TopBar, kgFmt, toast } from '../components/ui';
 import { EntrySheet, SaveMealSheet } from './FoodAdd';
+import { MacroSplitEditor } from './FoodMacros';
 import { VoiceSheet } from './FoodVoice';
-import type { Activity, DietMode, FoodEntry, MealKey } from '../types';
+import type { Activity, DietMode, FoodEntry, MacroSplit, MealKey } from '../types';
 
 const lastWeight = (body: { date: string; weight?: number; deleted?: boolean }[], upTo: string) =>
   [...body].filter((b) => !b.deleted && b.weight && b.date <= upTo).sort((a, b) => a.date.localeCompare(b.date)).pop()?.weight;
@@ -133,6 +134,7 @@ export function FoodScreen() {
         {macro('c', 'Węgle', 'var(--carb)')}
         {macro('f', 'Tłuszcz', 'var(--fat)')}
       </div>
+      {goals && <button className="btn sm ghost block mt12" onClick={() => push({ name: 'foodMacros' })}><Icon name="edit" size={16} /> Zmień proporcje makro</button>}
 
       <div className="stack mt16">
         {MEALS.map((m) => {
@@ -156,7 +158,7 @@ export function FoodScreen() {
                     <motion.button key={e.id} className="erow" onClick={() => setEdit(e)} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.2 }}>
                       <div className="grow">
                         <div className="n">{e.name}</div>
-                        <div className="m num">{r0(e.grams)} g · <span className="p-c">B {r0(mc.p)}</span> · <span className="c-c">W {r0(mc.c)}</span> · <span className="f-c">T {r0(mc.f)}</span></div>
+                        <div className="m num">{e.portion && e.grams > 0 ? `${(Math.round((e.grams / e.portion.g) * 10) / 10).toLocaleString('pl-PL')} × ${e.portion.label} · ` : ''}{r0(e.grams)} g · <span className="p-c">B {r0(mc.p)}</span> · <span className="c-c">W {r0(mc.c)}</span> · <span className="f-c">T {r0(mc.f)}</span></div>
                       </div>
                       <div className="k num">{r0(mc.kcal)}</div>
                     </motion.button>
@@ -219,10 +221,12 @@ export function FoodSetup() {
   const [weight, setWeight] = useState<number | undefined>(w0);
   const [kcalAdj, setKcalAdj] = useState<number | undefined>(old?.kcal);
   const [sheet, setSheet] = useState(false);
+  const [split, setSplit] = useState<MacroSplit | undefined>(old?.split);
+  const [macroSheet, setMacroSheet] = useState(false);
 
   const body = !!(age && height && weight);
   const auto = computeGoals({ ...prof, sex, age, height }, weight, { mode, activity: act, updatedAt: 0 });
-  const goals = computeGoals({ ...prof, sex, age, height }, weight, { mode, activity: act, kcal: kcalAdj, updatedAt: 0 });
+  const goals = computeGoals({ ...prof, sex, age, height }, weight, { mode, activity: act, kcal: kcalAdj, split, updatedAt: 0 });
   const total = 4;
   const go = (n: number) => { setDir(n > step ? 1 : -1); setStep(n); window.scrollTo(0, 0); };
   const canNext = step !== 2 || body;
@@ -230,7 +234,7 @@ export function FoodSetup() {
   const finish = () => {
     setProfile({ sex, age, height });
     if (weight && weight !== w0) addBody({ date: todayStr(), weight });
-    setPlan({ mode, activity: act, kcal: kcalAdj });
+    setPlan({ mode, activity: act, kcal: kcalAdj, waterMl: old?.waterMl, split });
     toast('Cele zapisane');
     pop();
   };
@@ -286,6 +290,7 @@ export function FoodSetup() {
             <div className="bold num">{(goals.waterMl / 1000).toLocaleString('pl-PL', { maximumFractionDigits: 2 })} l</div>
           </div>
           <button className="btn block ghost" onClick={() => setSheet(true)}><Icon name="edit" size={18} /> Zmień kalorie ręcznie</button>
+          <button className="btn block ghost" onClick={() => setMacroSheet(true)}><Icon name="edit" size={18} /> Zmień proporcje makro</button>
           <p className="xs muted center">To punkt wyjścia. Jeśli po 2–3 tygodniach waga nie zmienia się tak, jak chcesz, popraw cel o 100–200 kcal.</p>
         </>
       )}
@@ -313,6 +318,15 @@ export function FoodSetup() {
           : <button className="btn primary lg block" onClick={finish}>Zapisz plan</button>}
       </div>
 
+      <Sheet open={macroSheet} onClose={() => setMacroSheet(false)} title="Proporcje makro">
+        {goals && (
+          <div className="stack">
+            <MacroSplitEditor kcal={goals.kcal} split={split ?? splitOf(goals)} onChange={setSplit} />
+            <button className="btn primary block" onClick={() => setMacroSheet(false)}>Gotowe</button>
+            {split && <button className="btn block ghost" onClick={() => { setSplit(undefined); setMacroSheet(false); }}>Wróć do domyślnych</button>}
+          </div>
+        )}
+      </Sheet>
       <Sheet open={sheet} onClose={() => setSheet(false)} title="Dzienne kalorie">
         <div className="stack">
           <div className="center"><Stepper value={goals?.kcal ?? 2000} step={50} min={1000} max={6000} suffix=" kcal" onChange={(n) => setKcalAdj(n)} /></div>

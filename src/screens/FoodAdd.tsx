@@ -4,7 +4,7 @@ import { useStore } from '../lib/store';
 import { useNav } from '../nav';
 import { todayStr } from '../lib/calc';
 import {
-  MEALS, allFoods, kcalFromMacros, lookupBarcode, mealForNow, r0, f1, recentFoods, scale, searchFoods, searchOpenFoodFacts, sumEntries,
+  MEALS, allFoods, kcalFromMacros, loadPackedFoods, lookupBarcode, mealForNow, r0, f1, recentFoods, scale, searchFoods, searchOpenFoodFacts, sumEntries,
 } from '../lib/nutrition';
 import { FOOD_CATEGORIES } from '../data/foods';
 import { Icon, NumInput, Seg, Sheet, TopBar, toast } from '../components/ui';
@@ -28,23 +28,25 @@ export function AmountSheet({ pick, entry, date, meal: meal0, onClose, onDone }:
   const del = useStore((s) => s.deleteFoodEntry);
   const saveFood = useStore((s) => s.saveCustomFood);
   const item = pick ?? (entry ? { name: entry.name, brand: entry.brand, n: entry.n, foodId: entry.foodId } : null);
+  const portion = pick?.portion ?? entry?.portion;
   const [grams, setGrams] = useState(100);
+  const [unit, setUnit] = useState<'g' | 'p'>('g');
   const [meal, setMeal] = useState<MealKey>(meal0 ?? mealForNow());
 
   useEffect(() => {
-    if (entry) { setGrams(entry.grams); setMeal(entry.meal); }
-    else if (pick) { setGrams(pick.grams ?? pick.portion?.g ?? 100); setMeal(meal0 ?? mealForNow()); }
+    if (entry) { setGrams(entry.grams); setMeal(entry.meal); setUnit(entry.portion ? 'p' : 'g'); }
+    else if (pick) { setGrams(pick.grams ?? pick.portion?.g ?? 100); setMeal(meal0 ?? mealForNow()); setUnit(pick.portion ? 'p' : 'g'); }
   }, [pick, entry, meal0]);
 
   if (!item) return <Sheet open={false} onClose={onClose}>{null}</Sheet>;
   const m = scale(item.n, grams);
-  const portions = [...(pick?.portion ? [{ l: `${pick.portion.label} · ${r0(pick.portion.g)} g`, g: pick.portion.g }] : []), ...[50, 100, 150, 200, 250].map((g) => ({ l: `${g} g`, g }))];
+  const portions = [...(portion ? [{ l: `${portion.label} · ${r0(portion.g)} g`, g: portion.g }] : []), ...[50, 100, 150, 200, 250].map((g) => ({ l: `${g} g`, g }))];
   const uniq = portions.filter((p, i) => portions.findIndex((q) => q.g === p.g) === i);
 
   const submit = () => {
     if (!(grams > 0)) { toast('Wpisz ilość w gramach'); return; }
     if (entry) { upd(entry.id, { grams, meal }); toast('Zapisano zmiany'); }
-    else { add({ date, meal, name: item.name, brand: item.brand, grams, n: item.n, foodId: item.foodId }); toast(`Dodano: ${item.name}`); }
+    else { add({ date, meal, name: item.name, brand: item.brand, grams, n: item.n, foodId: item.foodId, portion }); toast(`Dodano: ${item.name}`); }
     onDone?.(); onClose();
   };
 
@@ -52,13 +54,28 @@ export function AmountSheet({ pick, entry, date, meal: meal0, onClose, onDone }:
     <Sheet open onClose={onClose} title={item.name}>
       <div className="stack">
         {item.brand && <div className="small muted center" style={{ marginTop: -8 }}>{item.brand}</div>}
-        <div className="gramsbox">
-          <button className="iconbtn" aria-label="Mniej" onClick={() => setGrams(Math.max(0, grams - (grams > 100 ? 25 : 10)))}><Icon name="minus" /></button>
-          <NumInput value={grams} onChange={setGrams} />
-          <button className="iconbtn" aria-label="Więcej" onClick={() => setGrams(grams + (grams >= 100 ? 25 : 10))}><Icon name="plus" /></button>
-        </div>
-        <div className="center xs muted" style={{ marginTop: -6 }}>gramów (lub ml)</div>
-        <div className="chips">{uniq.map((p) => <button key={p.l} className={`chip ${grams === p.g ? 'on' : ''}`} onClick={() => setGrams(p.g)}>{p.l}</button>)}</div>
+        {portion && <Seg<'g' | 'p'> value={unit} onChange={setUnit} options={[{ v: 'p', l: portion.label.length > 14 ? 'Sztuki' : `Sztuki · ${portion.label}` }, { v: 'g', l: 'Gramy' }]} />}
+        {unit === 'p' && portion ? (
+          <>
+            <div className="gramsbox">
+              <button className="iconbtn" aria-label="Mniej" onClick={() => setGrams(Math.max(0, Math.round((grams - portion.g * 0.5) * 10) / 10))}><Icon name="minus" /></button>
+              <NumInput value={Math.round((grams / portion.g) * 100) / 100} onChange={(q) => setGrams(Math.round(q * portion.g * 10) / 10)} />
+              <button className="iconbtn" aria-label="Więcej" onClick={() => setGrams(Math.round((grams + portion.g * 0.5) * 10) / 10)}><Icon name="plus" /></button>
+            </div>
+            <div className="center xs muted num" style={{ marginTop: -6 }}>× {portion.label} ({r0(portion.g)} g) = {r0(grams)} g</div>
+            <div className="chips">{[0.5, 1, 2, 3, 4, 6].map((q) => <button key={q} className={`chip ${Math.abs(grams - q * portion.g) < 0.5 ? 'on' : ''}`} onClick={() => setGrams(Math.round(q * portion.g * 10) / 10)}>{String(q).replace('.', ',')} szt.</button>)}</div>
+          </>
+        ) : (
+          <>
+            <div className="gramsbox">
+              <button className="iconbtn" aria-label="Mniej" onClick={() => setGrams(Math.max(0, grams - (grams > 100 ? 25 : 10)))}><Icon name="minus" /></button>
+              <NumInput value={grams} onChange={setGrams} />
+              <button className="iconbtn" aria-label="Więcej" onClick={() => setGrams(grams + (grams >= 100 ? 25 : 10))}><Icon name="plus" /></button>
+            </div>
+            <div className="center xs muted" style={{ marginTop: -6 }}>gramów (lub ml)</div>
+            <div className="chips">{uniq.map((p) => <button key={p.l} className={`chip ${grams === p.g ? 'on' : ''}`} onClick={() => setGrams(p.g)}>{p.l}</button>)}</div>
+          </>
+        )}
 
         <div className="readout">
           <div className="kc num">{r0(m.kcal)}<small>kcal</small></div>
@@ -102,7 +119,7 @@ export function SaveMealSheet({ meal, entries, onClose }: { meal: MealKey | null
       <div className="stack">
         <p className="small muted center">{entries.length} produktów · {r0(sum.kcal)} kcal. Później dodasz cały posiłek jednym dotknięciem.</p>
         <label className="field"><span>Nazwa</span><input className="input" value={name} placeholder="np. Owsianka z bananem" onChange={(e) => setName(e.target.value)} /></label>
-        <button className="btn primary block" disabled={!name.trim()} onClick={() => { save(name.trim(), entries.map((e) => ({ name: e.name, brand: e.brand, grams: e.grams, n: e.n, foodId: e.foodId }))); toast('Posiłek zapisany'); onClose(); }}>Zapisz</button>
+        <button className="btn primary block" disabled={!name.trim()} onClick={() => { save(name.trim(), entries.map((e) => ({ name: e.name, brand: e.brand, grams: e.grams, n: e.n, foodId: e.foodId, portion: e.portion }))); toast('Posiłek zapisany'); onClose(); }}>Zapisz</button>
       </div>
     </Sheet>
   );
@@ -165,10 +182,13 @@ export function FoodAdd({ date, meal, browse }: { date: string; meal?: MealKey; 
   const [mealTarget, setMealTarget] = useState<MealKey>(meal ?? mealForNow());
   const [off, setOff] = useState<{ state: 'idle' | 'loading' | 'ok' | 'err'; items: Food[] }>({ state: 'idle', items: [] });
   const [retry, setRetry] = useState(0);
+  const [packed, setPacked] = useState<Food[]>([]);
+  useEffect(() => { loadPackedFoods().then(setPacked); }, []);
 
   const foods = useMemo(() => allFoods(data), [data]);
   const query = q.trim();
   const local = useMemo(() => (query ? searchFoods(foods, query) : []), [foods, query]);
+  const localPacked = useMemo(() => (query ? searchFoods(packed, query, 40) : []), [packed, query]);
 
   // Open Food Facts: wyszukiwanie po krótkiej pauzie w pisaniu
   useEffect(() => {
@@ -227,7 +247,13 @@ export function FoodAdd({ date, meal, browse }: { date: string; meal?: MealKey; 
           {query && (
             <>
               {local.length > 0 && <div className="card mt12" style={{ padding: 0, overflow: 'hidden' }}>{local.map((f) => <FoodRow key={f.id} f={asRow(f)} onClick={() => openPick(fromFood(f))} />)}</div>}
-              {query.length < 3 && local.length === 0 && <div className="empty">Brak wyników w bibliotece. Wpisz min. 3 litery, aby szukać w Open Food Facts.</div>}
+              {localPacked.length > 0 && (
+                <>
+                  <div className="sect">Produkty ze sklepów · zapisane w aplikacji</div>
+                  <div className="card" style={{ padding: 0, overflow: 'hidden' }}>{localPacked.map((f) => <FoodRow key={f.id} f={asRow(f)} onClick={() => openPick(fromFood(f))} />)}</div>
+                </>
+              )}
+              {query.length < 3 && local.length === 0 && localPacked.length === 0 && <div className="empty">Brak wyników w bibliotece. Wpisz min. 3 litery, aby szukać w Open Food Facts.</div>}
               {query.length >= 3 && (
                 <>
                   <div className="sect">Open Food Facts · produkty ze sklepów</div>
@@ -252,7 +278,7 @@ export function FoodAdd({ date, meal, browse }: { date: string; meal?: MealKey; 
         recents.length ? (
           <div className="card mt12" style={{ padding: 0, overflow: 'hidden' }}>
             {recents.filter((r) => !query || searchFoods([{ id: 'x', name: r.name, brand: r.brand, kcal: 0, p: 0, c: 0, f: 0 }], query).length).map((r, i) => (
-              <FoodRow key={i} f={r} onClick={() => openPick({ name: r.name, brand: r.brand, n: r.n, foodId: r.foodId, grams: r.grams })} />
+              <FoodRow key={i} f={r} onClick={() => openPick({ name: r.name, brand: r.brand, n: r.n, foodId: r.foodId, grams: r.grams, portion: r.portion })} />
             ))}
           </div>
         ) : <div className="empty">Tu pojawią się produkty, które ostatnio dodawałeś.</div>
@@ -276,6 +302,8 @@ export function FoodAdd({ date, meal, browse }: { date: string; meal?: MealKey; 
           </div>
         ) : <div className="empty">Zapisane posiłki to Twoje stałe zestawy.<br />Na ekranie dziennika dotknij zakładki przy posiłku, aby zapisać jego skład.</div>
       )}
+
+      <p className="xs muted center mt24">Dane o produktach ze sklepów: Open Food Facts (licencja ODbL). Wartości są orientacyjne – sprawdzaj etykietę.</p>
 
       <AmountSheetHost pick={pick} setPick={setPick} date={d} meal={meal} />
       <QuickSheet open={quick} date={d} meal={meal ?? mealForNow()} onClose={() => setQuick(false)} />
@@ -351,7 +379,9 @@ export function FoodScan({ date, meal }: { date: string; meal?: MealKey }) {
   const customFoods = useStore((s) => s.data.food?.customFoods);
   const videoRef = useRef<HTMLVideoElement>(null);
   const busy = useRef(false);
-  const [status, setStatus] = useState<'starting' | 'scanning' | 'denied' | 'lookup'>('starting');
+  const [status, setStatus] = useState<'starting' | 'scanning' | 'error' | 'lookup'>('starting');
+  const [errMsg, setErrMsg] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [manual, setManual] = useState('');
   const [found, setFound] = useState<Pick | null>(null);
   const [missing, setMissing] = useState<string | null>(null);
@@ -360,7 +390,7 @@ export function FoodScan({ date, meal }: { date: string; meal?: MealKey }) {
   const handle = async (code: string) => {
     if (busy.current) return; busy.current = true; setStatus('lookup'); setNet(false);
     try { navigator.vibrate?.(30); } catch { /* brak */ }
-    const mine = customFoods?.find((x) => x.barcode === code && !x.deleted);
+    const mine = customFoods?.find((x) => x.barcode === code && !x.deleted) ?? (await loadPackedFoods()).find((x) => x.barcode === code);
     try {
       const fd = mine ?? await lookupBarcode(code);
       if (fd) setFound(fromFood(fd)); else setMissing(code);
@@ -370,18 +400,43 @@ export function FoodScan({ date, meal }: { date: string; meal?: MealKey }) {
 
   useEffect(() => {
     let stop: (() => void) | undefined; let dead = false;
+    setStatus('starting'); setErrMsg('');
     (async () => {
       try {
+        if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('no-api'), { name: 'NoApi' });
         const [{ BrowserMultiFormatReader }, { BarcodeFormat, DecodeHintType }] = await Promise.all([import('@zxing/browser'), import('@zxing/library')]);
-        const hints = new Map(); hints.set(DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E]);
+        const hints = new Map<number, unknown>(); hints.set(DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E]); hints.set(DecodeHintType.TRY_HARDER, true);
         const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 120 });
-        const controls = await reader.decodeFromConstraints({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } }, videoRef.current!, (res) => { if (res && !busy.current) handle(res.getText()); });
+        const v = videoRef.current!; v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.muted = true;
+        const controls = await reader.decodeFromConstraints({ video: { facingMode: { ideal: 'environment' } }, audio: false }, v, (res) => { if (res && !busy.current) handle(res.getText()); });
         if (dead) controls.stop(); else { stop = () => controls.stop(); setStatus('scanning'); }
-      } catch { if (!dead) setStatus('denied'); }
+      } catch (e) {
+        if (dead) return;
+        const n = (e as Error)?.name;
+        setErrMsg(n === 'NotAllowedError' || n === 'SecurityError' ? 'Aparat jest zablokowany dla tej aplikacji. Włącz go w Ustawienia iPhone\'a → Safari → Aparat (lub zezwól po ponownym otwarciu skanera).'
+          : n === 'NotFoundError' || n === 'OverconstrainedError' ? 'Nie znaleziono aparatu w tym urządzeniu.'
+          : n === 'NoApi' ? 'Ta przeglądarka nie udostępnia aparatu w aplikacji. Otwórz FORMA w Safari lub zrób zdjęcie kodu poniżej.'
+          : 'Nie udało się uruchomić aparatu (' + (n || 'błąd') + '). Zamknij inne aplikacje używające aparatu i spróbuj ponownie.');
+        setStatus('error');
+      }
     })();
     return () => { dead = true; stop?.(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [attempt]);
+
+  /** Awaryjnie: zdjęcie kodu aparatem systemowym (nie wymaga zgody na wideo na żywo). */
+  const fromPhoto = async (file?: File) => {
+    if (!file) return;
+    setStatus('lookup');
+    const url = URL.createObjectURL(file);
+    try {
+      const [{ BrowserMultiFormatReader }, { DecodeHintType, BarcodeFormat }] = await Promise.all([import('@zxing/browser'), import('@zxing/library')]);
+      const hints = new Map<number, unknown>(); hints.set(DecodeHintType.TRY_HARDER, true); hints.set(DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E]);
+      const res = await new BrowserMultiFormatReader(hints).decodeFromImageUrl(url);
+      busy.current = false; await handle(res.getText());
+    } catch { toast('Nie udało się odczytać kodu ze zdjęcia. Zrób ostrzejsze, z bliska.'); setStatus('scanning'); busy.current = false; }
+    finally { URL.revokeObjectURL(url); }
+  };
 
   const closeFound = () => { setFound(null); busy.current = false; };
   const closeMissing = () => { setMissing(null); busy.current = false; };
@@ -392,9 +447,16 @@ export function FoodScan({ date, meal }: { date: string; meal?: MealKey }) {
       <div className="scan-top"><button className="iconbtn" aria-label="Zamknij" onClick={pop}><Icon name="back" /></button><h2>Skanuj kod kreskowy</h2></div>
       <div className="scan-frame" />
       <div className="scan-bottom">
-        {status === 'denied' ? (
-          <p>Nie mam dostępu do aparatu. Zezwól na aparat w ustawieniach przeglądarki (Safari → aA → Ustawienia witryny) lub wpisz kod ręcznie.</p>
+        {status === 'error' ? (
+          <>
+            <p>{errMsg}</p>
+            <button className="btn sm" onClick={() => setAttempt((n) => n + 1)}>Spróbuj ponownie</button>
+          </>
         ) : <p>{status === 'starting' ? 'Uruchamiam aparat…' : status === 'lookup' ? 'Szukam produktu…' : 'Ustaw kod kreskowy w ramce'}</p>}
+        <label className="btn sm ghost" style={{ cursor: 'pointer' }}>
+          <Icon name="scan" size={16} /> Zrób zdjęcie kodu
+          <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { fromPhoto(e.target.files?.[0]); e.target.value = ''; }} />
+        </label>
         <div className="row" style={{ gap: 8 }}>
           <input className="input" inputMode="numeric" placeholder="Albo wpisz kod EAN" value={manual} onChange={(e) => setManual(e.target.value.replace(/\D/g, ''))} style={{ background: 'rgba(0,0,0,.55)' }} />
           <button className="btn primary" style={{ flex: 'none' }} disabled={manual.length < 8} onClick={() => handle(manual)}>Szukaj</button>

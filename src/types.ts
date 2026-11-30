@@ -166,6 +166,8 @@ export interface FoodEntry {
   grams: number;
   n: Per100;
   foodId?: string;
+  /** typowa porcja (np. „jajko M”) – pozwala wpisywać i oglądać ilość w sztukach */
+  portion?: { label: string; g: number };
   updatedAt: number;
   deleted?: boolean;
 }
@@ -173,7 +175,7 @@ export interface FoodEntry {
 export interface SavedMeal {
   id: string;
   name: string;
-  items: { name: string; brand?: string; grams: number; n: Per100; foodId?: string }[];
+  items: { name: string; brand?: string; grams: number; n: Per100; foodId?: string; portion?: { label: string; g: number } }[];
   updatedAt: number;
   deleted?: boolean;
 }
@@ -183,11 +185,15 @@ export interface WaterLog { id: string; date: string; ml: number; updatedAt: num
 export type Activity = 1.2 | 1.375 | 1.55 | 1.725 | 1.9;
 export type DietMode = 'red' | 'keep' | 'mass';
 
+export interface MacroSplit { p: number; c: number; f: number }
+
 export interface NutritionPlan {
   mode: DietMode;
   activity: Activity;
   /** ręczne nadpisania celów */
   kcal?: number; p?: number; c?: number; f?: number; waterMl?: number;
+  /** własny podział energii na makroskładniki w % (suma 100) */
+  split?: MacroSplit;
   updatedAt: number;
 }
 

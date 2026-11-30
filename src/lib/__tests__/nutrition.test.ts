@@ -55,3 +55,28 @@ describe('Open Food Facts', () => {
     expect(offToFood({ code: '3', product_name: 'X', nutriments: { energy_100g: 418.4, proteins_100g: 1, carbohydrates_100g: 1, fat_100g: 1 } })!.kcal).toBe(100);
   });
 });
+
+describe('proporcje makro', () => {
+  it('rebalance zachowuje sumę 100', async () => {
+    const { rebalance, splitOf } = await import('../nutrition');
+    for (const v of [0, 7, 33, 50, 100]) {
+      const r = rebalance({ p: 30, c: 40, f: 30 }, 'c', v);
+      expect(r.p + r.c + r.f).toBe(100); expect(r.c).toBe(v);
+    }
+    const s = splitOf({ p: 100, c: 250, f: 70 });
+    expect(s.p + s.c + s.f).toBe(100);
+  });
+  it('własny podział % przelicza gramy z kcal', () => {
+    const g = computeGoals({ ...defaultProfile, age: 30, height: 180 }, 80, { mode: 'keep', activity: 1.55, kcal: 2400, split: { p: 30, c: 25, f: 45 }, updatedAt: 0 })!;
+    expect(g.p).toBe(180); expect(g.c).toBe(150); expect(g.f).toBe(120);
+  });
+});
+
+describe('wbudowana baza produktów ze sklepów', () => {
+  it('ma kilka tysięcy poprawnych rekordów', async () => {
+    const rows = (await import('../../data/off-pl.json')).default as (string | number)[][];
+    expect(rows.length).toBeGreaterThan(5000);
+    const bad = rows.filter((r) => !r[0] || [2, 3, 4, 5].some((i) => typeof r[i] !== 'number' || (r[i] as number) < 0) || (r[2] as number) > 900);
+    expect(bad.length).toBe(0);
+  });
+});
