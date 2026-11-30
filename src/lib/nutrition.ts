@@ -1,4 +1,4 @@
-import type { Activity, AppData, DietMode, Food, FoodData, FoodEntry, MealKey, NutritionPlan, Per100, Profile } from '../types';
+import type { Activity, AppData, DietMode, Food, FoodData, FoodEntry, MacroSplit, MealKey, NutritionPlan, Per100, Profile } from '../types';
 import { BUILTIN_FOODS } from '../data/foods';
 
 export const emptyFood = (): FoodData => ({ entries: [], customFoods: [], meals: [], water: [] });
@@ -73,13 +73,37 @@ export function computeGoals(profile: Profile, kg: number | undefined, plan?: Nu
   else tdee = w * (profile.sex === 'm' ? 33 : 30); // bez wzrostu i wieku: szacunek z masy ciała
   const factor = plan.mode === 'red' ? 0.85 : plan.mode === 'mass' ? 1.1 : 1;
   const kcal = Math.round((plan.kcal ?? tdee * factor) / 10) * 10;
-  // białko 1,8–2 g/kg (przy redukcji więcej), tłuszcz min. 0,8 g/kg lub ~25% energii, reszta węglowodany
-  const p = plan.p ?? Math.round(w * (plan.mode === 'red' ? 2.1 : 1.8));
-  const f = plan.f ?? Math.round(Math.max(w * 0.8, (kcal * 0.25) / 9));
-  const c = plan.c ?? Math.max(0, Math.round((kcal - p * 4 - f * 9) / 4));
+  const sp = plan.split;
+  // własny podział % → gramy; inaczej białko 1,8–2 g/kg (przy redukcji więcej), tłuszcz min. 0,8 g/kg lub ~25% energii, reszta węglowodany
+  const p = plan.p ?? (sp ? Math.round((kcal * sp.p) / 400) : Math.round(w * (plan.mode === 'red' ? 2.1 : 1.8)));
+  const f = plan.f ?? (sp ? Math.round((kcal * sp.f) / 900) : Math.round(Math.max(w * 0.8, (kcal * 0.25) / 9)));
+  const c = plan.c ?? (sp ? Math.round((kcal * sp.c) / 400) : Math.max(0, Math.round((kcal - p * 4 - f * 9) / 4)));
   const waterMl = plan.waterMl ?? Math.round((w * 35) / 50) * 50;
   return { kcal, p, c, f, waterMl, tdee: Math.round(tdee) };
 }
+
+/** Podział energii na makro w % wynikający z gramów (suma zawsze 100). */
+export function splitOf(g: { kcal?: number; p: number; c: number; f: number }): MacroSplit {
+  const e = g.p * 4 + g.c * 4 + g.f * 9 || 1;
+  const p = Math.round((g.p * 400) / e), f = Math.round((g.f * 900) / e);
+  return { p, f, c: 100 - p - f };
+}
+
+/** Zmiana jednego makro (w %) – pozostałe dwa skalują się proporcjonalnie, suma zostaje 100. */
+export function rebalance(s: MacroSplit, key: keyof MacroSplit, value: number): MacroSplit {
+  const v = Math.max(0, Math.min(100, Math.round(value)));
+  const [a, b] = (['p', 'c', 'f'] as const).filter((k) => k !== key);
+  const rest = 100 - v, sum = s[a] + s[b];
+  const na = sum > 0 ? Math.round((s[a] / sum) * rest) : Math.round(rest / 2);
+  return { ...s, [key]: v, [a]: na, [b]: rest - na } as MacroSplit;
+}
+
+export const SPLIT_PRESETS: { l: string; s: MacroSplit }[] = [
+  { l: 'Zrównoważona', s: { p: 25, c: 50, f: 25 } },
+  { l: 'Wysokobiałkowa', s: { p: 35, c: 40, f: 25 } },
+  { l: 'Niskowęglowodanowa', s: { p: 30, c: 25, f: 45 } },
+  { l: 'Wysokowęglowodanowa', s: { p: 20, c: 55, f: 25 } },
+];
 
 /* ───────── biblioteka produktów ───────── */
 export const norm = (s: string) =>
@@ -109,18 +133,30 @@ export function searchFoods(foods: Food[], q: string, limit = 60): Food[] {
 }
 
 /** Ostatnio używane produkty (unikalne po nazwie). */
-export function recentFoods(d: AppData, limit = 20): { name: string; brand?: string; n: Per100; grams: number; foodId?: string }[] {
+export function recentFoods(d: AppData, limit = 20): { name: string; brand?: string; n: Per100; grams: number; foodId?: string; portion?: { label: string; g: number } }[] {
   const seen = new Set<string>();
-  const out: { name: string; brand?: string; n: Per100; grams: number; foodId?: string }[] = [];
+  const out: { name: string; brand?: string; n: Per100; grams: number; foodId?: string; portion?: { label: string; g: number } }[] = [];
   const es = [...(d.food?.entries ?? [])].filter((e) => !e.deleted).sort((a, b) => b.updatedAt - a.updatedAt);
   for (const e of es) {
     const k = norm(e.name + (e.brand ?? ''));
     if (seen.has(k)) continue;
     seen.add(k);
-    out.push({ name: e.name, brand: e.brand, n: e.n, grams: e.grams, foodId: e.foodId });
+    out.push({ name: e.name, brand: e.brand, n: e.n, grams: e.grams, foodId: e.foodId, portion: e.portion });
     if (out.length >= limit) break;
   }
   return out;
+}
+
+/* ───────── pakowane produkty z Open Food Facts wbudowane w aplikację (działają offline) ───────── */
+let packedCache: Promise<Food[]> | undefined;
+/** Wczytuje leniwie wbudowaną bazę polskich produktów ze sklepów (osobny plik, ładowany dopiero przy wyszukiwaniu). */
+export function loadPackedFoods(): Promise<Food[]> {
+  packedCache ??= import('../data/off-pl.json').then((m) => (m.default as (string | number)[][]).map((r, i): Food => {
+    const f: Food = { id: `o-${r[6] || i}`, name: String(r[0]), brand: r[1] ? String(r[1]) : undefined, kcal: +r[2], p: +r[3], c: +r[4], f: +r[5], barcode: r[6] ? String(r[6]) : undefined, cat: 'Produkty ze sklepów' };
+    if (r[7]) f.portion = { label: String(r[8] || 'porcja'), g: +r[7] };
+    return f;
+  })).catch(() => []);
+  return packedCache;
 }
 
 /* ───────── Open Food Facts ───────── */
@@ -154,8 +190,14 @@ const OFF_FIELDS = 'code,product_name,product_name_pl,brands,nutriments,serving_
 export async function searchOpenFoodFacts(q: string, signal?: AbortSignal): Promise<Food[]> {
   const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=30&lc=pl&fields=${OFF_FIELDS}`
     + '&tagtype_0=countries&tag_contains_0=contains&tag_0=poland&sort_by=unique_scans_n';
-  const r = await fetch(url, { signal });
-  if (!r.ok) throw new Error('off');
+  // serwer Open Food Facts bywa przeciążony (503 bez nagłówków CORS) – jedna automatyczna ponowna próba
+  let r: Response;
+  try { r = await fetch(url, { signal }); if (!r.ok) throw new Error('off'); }
+  catch (e) {
+    if ((e as Error)?.name === 'AbortError') throw e;
+    await new Promise((res) => setTimeout(res, 1500));
+    r = await fetch(url, { signal }); if (!r.ok) throw new Error('off');
+  }
   const j = (await r.json()) as { products?: OffProduct[] };
   const seen = new Set<string>();
   return (j.products ?? []).map(offToFood).filter((x): x is Food => !!x && !seen.has(x.id) && !!seen.add(x.id));
