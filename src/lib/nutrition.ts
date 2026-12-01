@@ -187,26 +187,77 @@ export function offToFood(p: OffProduct): Food | undefined {
 
 const OFF_FIELDS = 'code,product_name,product_name_pl,brands,nutriments,serving_quantity,serving_size';
 
-export async function searchOpenFoodFacts(q: string, signal?: AbortSignal): Promise<Food[]> {
-  const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=30&lc=pl&fields=${OFF_FIELDS}`
-    + '&tagtype_0=countries&tag_contains_0=contains&tag_0=poland&sort_by=unique_scans_n';
-  // serwer Open Food Facts bywa przeciążony (503 bez nagłówków CORS) – jedna automatyczna ponowna próba
-  let r: Response;
-  try { r = await fetch(url, { signal }); if (!r.ok) throw new Error('off'); }
-  catch (e) {
-    if ((e as Error)?.name === 'AbortError') throw e;
-    await new Promise((res) => setTimeout(res, 1500));
-    r = await fetch(url, { signal }); if (!r.ok) throw new Error('off');
-  }
-  const j = (await r.json()) as { products?: OffProduct[] };
-  const seen = new Set<string>();
-  return (j.products ?? []).map(offToFood).filter((x): x is Food => !!x && !seen.has(x.id) && !!seen.add(x.id));
+/** Błąd połączenia z listą przyczyn z każdego serwera (do wyświetlenia przy diagnozie). */
+export class OffError extends Error {}
+
+/** Pobiera JSON z limitem czasu. Zwraca status HTTP (także 404), a przy błędzie sieci/CORS rzuca wyjątek. */
+async function getJson(url: string, signal?: AbortSignal, timeoutMs = 8000): Promise<{ status: number; json: unknown }> {
+  const ctl = new AbortController();
+  const onAbort = () => ctl.abort();
+  signal?.addEventListener('abort', onAbort);
+  const t = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    let json: unknown = null;
+    try { json = await r.json(); } catch { /* brak treści JSON */ }
+    return { status: r.status, json };
+  } finally { clearTimeout(t); signal?.removeEventListener('abort', onAbort); }
 }
 
-export async function lookupBarcode(code: string, signal?: AbortSignal): Promise<Food | undefined> {
-  const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${OFF_FIELDS}`, { signal });
-  if (!r.ok) throw new Error('off');
-  const j = (await r.json()) as { status?: number; product?: OffProduct };
-  if (j.status !== 1 || !j.product) return undefined;
-  return offToFood({ ...j.product, code });
+/** Próbuje kolejno kilku serwerów Open Food Facts – serwery bywają przeciążone (503 bez nagłówków CORS wygląda jak brak internetu). */
+async function firstOk<T>(tries: { name: string; run: () => Promise<T | 'fail'> }[], signal?: AbortSignal): Promise<T> {
+  const errs: string[] = [];
+  for (const t of tries) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    try { const r = await t.run(); if (r !== 'fail') return r; errs.push(`${t.name}: odrzucone`); }
+    catch (e) { if ((e as Error)?.name === 'AbortError' && signal?.aborted) throw e; errs.push(`${t.name}: ${(e as Error)?.name === 'AbortError' ? 'przekroczono czas' : 'brak odpowiedzi'}`); }
+  }
+  throw new OffError(errs.join(' · '));
+}
+
+const cleanBrand = (b: unknown) => (Array.isArray(b) ? b[0] : String(b ?? '').split(',')[0]).toString().replace(/^[a-z]{2}:/, '').trim();
+
+const dedupe = (items: (Food | undefined)[]) => { const seen = new Set<string>(); return items.filter((x): x is Food => !!x && !seen.has(x.id) && !!seen.add(x.id)); };
+
+export async function searchOpenFoodFacts(q: string, signal?: AbortSignal): Promise<Food[]> {
+  const enc = encodeURIComponent(q);
+  return firstOk<Food[]>([
+    { name: 'search', run: async () => {
+      const r = await getJson(`https://search.openfoodfacts.org/search?q=${enc}&page_size=30&langs=pl&fields=${OFF_FIELDS}`, signal);
+      const hits = (r.json as { hits?: (OffProduct & { brands?: unknown })[] } | null)?.hits;
+      return r.status === 200 && hits ? dedupe(hits.map((h) => offToFood({ ...h, brands: cleanBrand(h.brands) }))) : 'fail';
+    } },
+    { name: 'world', run: async () => {
+      const r = await getJson(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${enc}&search_simple=1&action=process&json=1&page_size=30&lc=pl&fields=${OFF_FIELDS}&tagtype_0=countries&tag_contains_0=contains&tag_0=poland&sort_by=unique_scans_n`, signal, 12000);
+      const ps = (r.json as { products?: OffProduct[] } | null)?.products;
+      return r.status === 200 && ps ? dedupe(ps.map(offToFood)) : 'fail';
+    } },
+    { name: 'pl', run: async () => {
+      const r = await getJson(`https://pl.openfoodfacts.org/cgi/search.pl?search_terms=${enc}&search_simple=1&action=process&json=1&page_size=30&fields=${OFF_FIELDS}`, signal, 12000);
+      const ps = (r.json as { products?: OffProduct[] } | null)?.products;
+      return r.status === 200 && ps ? dedupe(ps.map(offToFood)) : 'fail';
+    } },
+  ], signal);
+}
+
+/** Zwraca produkt, `null` gdy kodu na pewno nie ma w bazie; rzuca OffError, gdy żaden serwer nie odpowiedział. */
+export async function lookupBarcode(code: string, signal?: AbortSignal): Promise<Food | null> {
+  const enc = encodeURIComponent(code);
+  const v2 = (host: string) => async (): Promise<Food | null | 'fail'> => {
+    const r = await getJson(`https://${host}/api/v2/product/${enc}.json?fields=${OFF_FIELDS}`, signal);
+    const j = r.json as { status?: number; product?: OffProduct } | null;
+    if (j && j.status === 1 && j.product) return offToFood({ ...j.product, code }) ?? null;
+    if (r.status === 404 || (r.status === 200 && j && j.status === 0)) return null; // serwer odpowiedział: nie ma takiego produktu
+    return 'fail';
+  };
+  return firstOk<Food | null>([
+    { name: 'world', run: v2('world.openfoodfacts.org') },
+    { name: 'pl', run: v2('pl.openfoodfacts.org') },
+    { name: 'search', run: async () => {
+      const r = await getJson(`https://search.openfoodfacts.org/search?q=code:${enc}&page_size=1&fields=${OFF_FIELDS}`, signal);
+      const hits = (r.json as { hits?: (OffProduct & { brands?: unknown })[] } | null)?.hits;
+      if (r.status !== 200 || !hits) return 'fail';
+      return hits[0] ? offToFood({ ...hits[0], brands: cleanBrand(hits[0].brands), code }) ?? null : null;
+    } },
+  ], signal);
 }
