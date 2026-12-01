@@ -180,7 +180,7 @@ export function FoodAdd({ date, meal, browse }: { date: string; meal?: MealKey; 
   const [quick, setQuick] = useState(false);
   const [mealPick, setMealPick] = useState<string | null>(null);
   const [mealTarget, setMealTarget] = useState<MealKey>(meal ?? mealForNow());
-  const [off, setOff] = useState<{ state: 'idle' | 'loading' | 'ok' | 'err'; items: Food[] }>({ state: 'idle', items: [] });
+  const [off, setOff] = useState<{ state: 'idle' | 'loading' | 'ok' | 'err'; items: Food[]; msg?: string }>({ state: 'idle', items: [] });
   const [retry, setRetry] = useState(0);
   const [packed, setPacked] = useState<Food[]>([]);
   useEffect(() => { loadPackedFoods().then(setPacked); }, []);
@@ -196,7 +196,7 @@ export function FoodAdd({ date, meal, browse }: { date: string; meal?: MealKey; 
     const ctl = new AbortController();
     setOff((o) => ({ ...o, state: 'loading' }));
     const t = setTimeout(() => {
-      searchOpenFoodFacts(query, ctl.signal).then((items) => setOff({ state: 'ok', items })).catch((e) => { if (e?.name !== 'AbortError') setOff({ state: 'err', items: [] }); });
+      searchOpenFoodFacts(query, ctl.signal).then((items) => setOff({ state: 'ok', items })).catch((e) => { if (e?.name !== 'AbortError') setOff({ state: 'err', items: [], msg: e instanceof Error ? e.message : '' }); });
     }, 550);
     return () => { clearTimeout(t); ctl.abort(); };
   }, [query, tab, retry]);
@@ -258,7 +258,7 @@ export function FoodAdd({ date, meal, browse }: { date: string; meal?: MealKey; 
                 <>
                   <div className="sect">Open Food Facts · produkty ze sklepów</div>
                   {off.state === 'loading' && <div className="empty">Szukam…</div>}
-                  {off.state === 'err' && <div className="empty">Nie udało się połączyć z Open Food Facts. Sprawdź internet – biblioteka działa offline.<br /><button className="chip mt8" onClick={() => setRetry((n) => n + 1)}>Spróbuj ponownie</button></div>}
+                  {off.state === 'err' && <div className="empty">Nie udało się połączyć z Open Food Facts. Sprawdź internet – biblioteka produktów działa offline.{off.msg && <><br /><span className="xs">({off.msg})</span></>}<br /><button className="chip mt8" onClick={() => setRetry((n) => n + 1)}>Spróbuj ponownie</button></div>}
                   {off.state === 'ok' && off.items.length === 0 && <div className="empty">Nic nie znaleziono. Możesz dodać własny produkt.</div>}
                   {off.items.length > 0 && <div className="card" style={{ padding: 0, overflow: 'hidden' }}>{off.items.map((f) => <FoodRow key={f.id} f={asRow(f)} onClick={() => openPick(fromFood(f))} />)}</div>}
                 </>
@@ -386,6 +386,7 @@ export function FoodScan({ date, meal }: { date: string; meal?: MealKey }) {
   const [found, setFound] = useState<Pick | null>(null);
   const [missing, setMissing] = useState<string | null>(null);
   const [net, setNet] = useState(false);
+  const [netMsg, setNetMsg] = useState('');
 
   const handle = async (code: string) => {
     if (busy.current) return; busy.current = true; setStatus('lookup'); setNet(false);
@@ -394,7 +395,7 @@ export function FoodScan({ date, meal }: { date: string; meal?: MealKey }) {
     try {
       const fd = mine ?? await lookupBarcode(code);
       if (fd) setFound(fromFood(fd)); else setMissing(code);
-    } catch { setNet(true); setMissing(code); }
+    } catch (e) { setNet(true); setNetMsg(e instanceof Error ? e.message : ''); setMissing(code); }
     setStatus('scanning');
   };
 
@@ -466,9 +467,9 @@ export function FoodScan({ date, meal }: { date: string; meal?: MealKey }) {
       <AmountSheet pick={found} date={date} meal={meal} onClose={closeFound} onDone={pop} />
       <Sheet open={!!missing} onClose={closeMissing} title={net ? 'Brak połączenia' : 'Nie znaleziono produktu'}>
         <div className="stack">
-          <p className="small muted center">{net ? 'Nie udało się sprawdzić kodu w Open Food Facts. Sprawdź internet i spróbuj ponownie.' : `Kodu ${missing} nie ma jeszcze w bazie. Możesz dodać produkt ręcznie z etykiety – następnym razem skan go rozpozna.`}</p>
-          {!net && <button className="btn primary block" onClick={() => { const code = missing!; closeMissing(); push({ name: 'foodEdit', prefill: { barcode: code } }); }}>Dodaj produkt z etykiety</button>}
-          <button className="btn ghost block" onClick={closeMissing}>Skanuj dalej</button>
+          <p className="small muted center">{net ? 'Nie udało się sprawdzić kodu w Open Food Facts. Sprawdź internet i spróbuj ponownie, a w razie potrzeby dodaj produkt ręcznie.' + (netMsg ? ` (${netMsg})` : '') : `Kodu ${missing} nie ma jeszcze w bazie. Możesz dodać produkt ręcznie z etykiety – następnym razem skan go rozpozna.`}</p>
+          <button className="btn primary block" onClick={() => { const code = missing!; closeMissing(); push({ name: 'foodEdit', prefill: { barcode: code } }); }}>Dodaj produkt z etykiety</button>
+          <button className="btn ghost block" onClick={closeMissing}>{net ? 'Spróbuj ponownie' : 'Skanuj dalej'}</button>
         </div>
       </Sheet>
     </div>
