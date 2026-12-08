@@ -2,4 +2,4 @@ Ilustracje ćwiczeń pochodzą z otwartej bazy "Free Exercise DB"
 (https://github.com/yuhonas/free-exercise-db), udostępnionej na licencji
 Unlicense (domena publiczna). Obrazy przeskalowano do 480 px (WebP).
 
-Wersje damskie (public/img/exf) to własne ilustracje aplikacji.
+Wersje damskie (public/img/exf, 78 ćwiczeń) to własne ilustracje aplikacji.
