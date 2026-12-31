@@ -1,20 +1,10 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
-import type { AppData, BodyLog, EntryLog, Exercise, Food, FoodData, FoodEntry, MealKey, NutritionPlan, PlanTemplate, Per100, Profile, Program, SavedMeal, Session, WorkoutTemplate } from '../types';
+import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
+import type { AppData, BodyLog, EntryLog, Exercise, Food, FoodData, FoodEntry, MealKey, NutritionPlan, PlanTemplate, PlannedExercise, Per100, Profile, Program, SavedMeal, Session, WorkoutTemplate } from '../types';
 import { emptyFood } from './nutrition';
-import { mondayOf, todayStr, uid, programPosition, suggest } from './calc';
-import { getExercise, setCustomExercises } from '../data/exercises';
-
-export interface RestTimer {
-  endsAt: number;
-  total: number;
-  label: string;      // co się właśnie skończyło
-  next?: string;      // co dalej
-  nextExId?: string;  // ćwiczenie, dla którego pokazujemy ilustrację
-  nextDetail?: string; // np. „Seria 2 z 4 · 8–12 powt.”
-  betweenExercises?: boolean;
-  doneExId?: string;  // ćwiczenie, które właśnie skończono
-}
+import { mondayOf, todayStr, uid, programPosition, suggest, markDeload, historyFor, type ProgramPosition } from './calc';
+import { adjustRest, sessionEnd, type Cursor, type Flow, type RestTimer, type SetRef } from './flow';
+import { getExercise, measureOf, setCustomExercises } from '../data/exercises';
 
 export const defaultProfile: Profile = { sex: 'm', level: 'początkujący', goal: 'sylwetka', unitStepKg: 2.5, sound: true };
 
@@ -24,9 +14,41 @@ export const emptyData = (): AppData => ({
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 
+/** Ćwiczenie w treningu z podpowiedzianymi wartościami i uzasadnieniem (ta sama podpowiedź, którą widać na ekranie). */
+export function plannedEntry(pe: PlannedExercise, data: AppData, pos?: Pick<ProgramPosition, 'deload' | 'targetRirShift'>, exactSets?: number): EntryLog {
+  const sg = suggest(pe, getExercise(pe.exId), markDeload(data.sessions, data.program), pos);
+  const n = exactSets ?? sg.sets;
+  return {
+    uid: uid(), exId: pe.exId, restSec: pe.restSec, superset: pe.superset,
+    plan: { sets: n, repMin: pe.repMin, repMax: pe.repMax, rir: sg.rir, restSec: pe.restSec },
+    hint: { kind: sg.kind, text: sg.reason },
+    sets: Array.from({ length: n }, () => ({ kg: sg.kg ?? 0, reps: sg.reps, rir: sg.rir, done: false })),
+  };
+}
+
+/** Domyślne ustawienia ćwiczenia dodanego w trakcie treningu: jak ostatnio, a gdy to pierwszy raz – typowy zakres. */
+export function defaultPlan(exId: string, data: AppData): PlannedExercise {
+  const ex = getExercise(exId); const m = measureOf(ex);
+  const was = historyFor(exId, data.sessions)[0]?.en.plan;
+  const [repMin, repMax] = m === 'sec' ? [30, 45] : m === 'm' ? [20, 40] : ex.compound ? [6, 10] : [10, 15];
+  return { uid: '', exId, sets: 3, repMin: was?.repMin ?? repMin, repMax: was?.repMax ?? repMax, rir: 2, restSec: was?.restSec ?? (ex.compound ? 150 : 75) };
+}
+
+/** Zapis, który nie wywraca aplikacji, gdy w telefonie skończy się miejsce na dane (trening toczy się dalej w pamięci). */
+const listeners = new Set<() => void>();
+export const onStorageFull = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
+const safeStorage: StateStorage = {
+  getItem: (k) => localStorage.getItem(k),
+  setItem: (k, v) => { try { localStorage.setItem(k, v); } catch { listeners.forEach((f) => f()); } },
+  removeItem: (k) => localStorage.removeItem(k),
+};
+
 interface State {
   data: AppData;
   active?: Session;
+  /** miejsce w trwającym treningu (zapisywane, więc przetrwa zamknięcie aplikacji) */
+  cursor?: Cursor;
+  edit?: SetRef;
   rest?: RestTimer;
   onboarded: boolean;
   setProfile(p: Partial<Profile>): void;
@@ -35,7 +57,8 @@ interface State {
   updateWorkout(blockIndex: number, workoutId: string, fn: (w: WorkoutTemplate) => void): void;
   removeProgram(): void;
   startSession(w?: WorkoutTemplate, blockIndex?: number): void;
-  updateActive(fn: (s: Session) => void): void;
+  /** wykonuje krok treningu z `lib/flow` na kopii stanu i zapisuje wynik */
+  act<T>(fn: (f: Flow, now: number) => T): T | undefined;
   finishActive(feel?: number, note?: string): Session | undefined;
   discardActive(): void;
   updateSession(id: string, fn: (s: Session) => void): void;
@@ -54,7 +77,7 @@ interface State {
   addMealToDay(mealId: string, date: string, meal: MealKey): void;
   copyEntries(ids: string[], date: string, meal?: MealKey): void;
   addWater(date: string, deltaMl: number): void;
-  startRest(r: Omit<RestTimer, 'endsAt'>): void;
+  setRest(patch: Partial<RestTimer>): void;
   adjustRest(deltaSec: number): void;
   clearRest(): void;
   replaceData(d: AppData): void;
@@ -97,36 +120,37 @@ export const useStore = create<State>()(
         const { data } = get();
         const p = data.program;
         const pos = p ? programPosition(p) : undefined;
-        const entries: EntryLog[] = (w?.exercises ?? []).map((pe) => {
-          const ex = getExercise(pe.exId);
-          const sg = suggest(pe, ex, data.sessions, pos);
-          return {
-            uid: uid(), exId: pe.exId, restSec: pe.restSec, superset: pe.superset,
-            plan: { sets: sg.sets, repMin: pe.repMin, repMax: pe.repMax, rir: sg.rir, restSec: pe.restSec },
-            sets: Array.from({ length: sg.sets }, () => ({ kg: sg.kg ?? 0, reps: sg.reps, rir: sg.rir, done: false })),
-          };
-        });
+        const entries = (w?.exercises ?? []).map((pe) => plannedEntry(pe, data, pos));
         const now = Date.now();
         set({
           active: {
             id: uid(), date: todayStr(), programId: w ? p?.id : undefined, workoutId: w?.id,
             workoutName: w?.name ?? 'Trening dowolny', blockIndex: blockIndex ?? pos?.blockIndex, week: pos ? pos.week + 1 : undefined,
-            startedAt: now, entries, updatedAt: now,
+            deload: w ? pos?.deload : undefined, startedAt: now, entries, updatedAt: now,
           },
-          rest: undefined,
+          cursor: undefined, edit: undefined, rest: undefined,
         });
       },
-      updateActive: (fn) => set((s) => { if (!s.active) return {}; const a = clone(s.active); fn(a); a.updatedAt = Date.now(); return { active: a }; }),
+      act: (fn) => {
+        const s = get(); if (!s.active) return undefined;
+        const now = Date.now();
+        const f: Flow = clone({ active: s.active, cursor: s.cursor, edit: s.edit, rest: s.rest });
+        const out = fn(f, now);
+        f.active.updatedAt = now;
+        set({ active: f.active, cursor: f.cursor, edit: f.edit, rest: f.rest });
+        return out;
+      },
       finishActive: (feel, note) => {
         const a = get().active; if (!a) return;
         // trening bez żadnej wykonanej serii nie jest zapisywany (nie liczy się jako ukończony)
-        if (!a.entries.some((e) => e.sets.some((x) => x.done))) { set({ active: undefined, rest: undefined }); return; }
-        const fin: Session = { ...clone(a), finishedAt: Date.now(), feel, note, updatedAt: Date.now() };
+        if (!a.entries.some((e) => e.sets.some((x) => x.done))) { get().discardActive(); return; }
+        const fin: Session = { ...clone(a), finishedAt: sessionEnd(a, Date.now()), feel, note, updatedAt: Date.now() };
         fin.entries = fin.entries.filter((e) => e.sets.some((x) => x.done));
-        set((s) => { const d = clone(s.data); d.sessions.push(fin); touch(d); return { data: d, active: undefined, rest: undefined }; });
+        for (const e of fin.entries) delete e.hint;
+        set((s) => { const d = clone(s.data); d.sessions.push(fin); touch(d); return { data: d, active: undefined, cursor: undefined, edit: undefined, rest: undefined }; });
         return fin;
       },
-      discardActive: () => set({ active: undefined, rest: undefined }),
+      discardActive: () => set({ active: undefined, cursor: undefined, edit: undefined, rest: undefined }),
       updateSession: (id, fn) => set((s) => {
         const d = clone(s.data); const x = d.sessions.find((q) => q.id === id); if (!x) return {};
         fn(x); x.updatedAt = Date.now(); touch(d); return { data: d };
@@ -190,13 +214,14 @@ export const useStore = create<State>()(
         if (x) { x.ml = Math.max(0, x.ml + delta); x.updatedAt = Date.now(); } else f.water.push({ id, date, ml: Math.max(0, delta), updatedAt: Date.now() });
         touch(d); return { data: d };
       }),
-      startRest: (r) => set({ rest: { ...r, endsAt: Date.now() + r.total * 1000 } }),
-      adjustRest: (delta) => set((s) => s.rest ? { rest: { ...s.rest, endsAt: s.rest.endsAt + delta * 1000, total: Math.max(5, s.rest.total + delta) } } : {}),
+      setRest: (patch) => set((s) => (s.rest ? { rest: { ...s.rest, ...patch } } : {})),
+      adjustRest: (delta) => set((s) => { const f = { rest: s.rest }; adjustRest(f, delta, Date.now()); return { rest: f.rest }; }),
       clearRest: () => set({ rest: undefined }),
       replaceData: (d) => { setCustomExercises(d.customExercises ?? []); set({ data: d }); },
     }),
     {
       name: 'forma-v1',
+      storage: createJSONStorage(() => safeStorage),
       onRehydrateStorage: () => (st) => { if (st) setCustomExercises(st.data.customExercises ?? []); },
     },
   ),

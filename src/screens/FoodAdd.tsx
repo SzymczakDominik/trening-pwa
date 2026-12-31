@@ -325,10 +325,10 @@ function AmountSheetHost({ pick, setPick, date, meal }: { pick: Pick | null; set
 /* ───────── własny produkt ───────── */
 export function FoodEdit({ id, prefill }: { id?: string; prefill?: Partial<Food> }) {
   const { pop } = useNav();
-  const foods = useStore((s) => s.data.food?.customFoods ?? []);
+  const foods = useStore((s) => s.data.food?.customFoods);
   const save = useStore((s) => s.saveCustomFood);
   const del = useStore((s) => s.deleteCustomFood);
-  const ex = id ? foods.find((f) => f.id === id) : undefined;
+  const ex = id ? foods?.find((f) => f.id === id) : undefined;
   const init = { ...prefill, ...ex };
   const [name, setName] = useState(init.name ?? '');
   const [brand, setBrand] = useState(init.brand ?? '');

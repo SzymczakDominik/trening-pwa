@@ -1,15 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { useNav, type Tab, type View } from './nav';
-import { useStore } from './lib/store';
+import { onStorageFull, useStore } from './lib/store';
+import { todayStr } from './lib/calc';
 import { useAuthSync } from './lib/sync';
-import { Icon, Toaster } from './components/ui';
+import { Icon, Toaster, toast } from './components/ui';
+import { Boundary } from './components/Boundary';
 import { Today } from './screens/Today';
 import { PlanScreen } from './screens/Plan';
 import { Library, Onboarding, PlanDetail } from './screens/Library';
 import { WorkoutEditor } from './screens/Editor';
 import { RestBar, Workout } from './screens/Workout';
 import { CalendarScreen } from './screens/Calendar';
+import { DayDetail } from './screens/Day';
 import { ExerciseDetail, ProgressScreen, SessionDetail } from './screens/Progress';
 import { FoodScreen, FoodSetup } from './screens/Food';
 import { HealthSetup } from './screens/Health';
@@ -34,6 +37,7 @@ function renderView(v: View, sync: SyncInfo) {
     case 'workout': return <Workout />;
     case 'exercise': return <ExerciseDetail id={v.id} />;
     case 'session': return <SessionDetail id={v.id} />;
+    case 'day': return <DayDetail date={v.date} />;
     case 'tools': return <Tools />;
     case 'account': return <Account sync={sync} />;
     case 'settings': return <Settings />;
@@ -50,13 +54,20 @@ function renderView(v: View, sync: SyncInfo) {
 }
 
 export default function App() {
-  const { tab, stack, setTab, push } = useNav();
+  const { tab, stack, setTab, push, pop, openWorkout } = useNav();
   const sync = useAuthSync();
   const onboarded = useStore((s) => s.onboarded);
   const hasProgram = useStore((s) => !!s.data.program);
   const hasRest = useStore((s) => !!s.rest);
   const top = stack[stack.length - 1];
   const [visited, setVisited] = useState<Set<Tab>>(() => new Set([tab]));
+  // aplikacja bywa wznawiana z pamięci następnego dnia: zakładki muszą wtedy pokazać nowe „dziś”
+  const [day, setDay] = useState(todayStr);
+  useEffect(() => {
+    const check = () => { if (document.visibilityState === 'visible') setDay(todayStr()); };
+    document.addEventListener('visibilitychange', check); const t = window.setInterval(check, 60_000);
+    return () => { document.removeEventListener('visibilitychange', check); window.clearInterval(t); };
+  }, []);
   const scrolls = useRef<Partial<Record<Tab, number>>>({});
   const lastTab = useRef<Tab>(tab);
   const curY = useRef(0);
@@ -72,21 +83,28 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!onboarded && !hasProgram) push({ name: 'onboarding' });
+    const { active } = useStore.getState();
+    // iOS potrafi zamknąć aplikację w tle – po powrocie od razu otwieramy trwający trening
+    if (active && Date.now() - active.updatedAt < 3 * 3600e3) openWorkout();
+    else if (!onboarded && !hasProgram) push({ name: 'onboarding' });
+    return onStorageFull(() => toast('Brak miejsca na dane w telefonie. Zrób kopię w Ustawieniach.'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const restBar = top?.name !== 'workout' && hasRest;
   return (
-    <div className="app">
+    <div className={`app ${restBar ? 'hasrest' : ''}`}>
       {/* zakładki zostają zamontowane po pierwszym wejściu: bez migotania, bez ponownego ładowania grafik */}
       {TABS.filter((x) => visited.has(x.t)).map((x) => (
-        <div key={x.t} className={`tabpane ${tab === x.t ? 'on' : ''}`} style={{ display: tab === x.t ? 'block' : 'none' }}>
-          {x.t === 'today' && <Today />}
-          {x.t === 'plan' && <PlanScreen />}
-          {x.t === 'food' && <FoodScreen />}
-          {x.t === 'calendar' && <CalendarScreen />}
-          {x.t === 'progress' && <ProgressScreen />}
-          {x.t === 'more' && <MoreScreen sync={sync} />}
+        <div key={`${x.t}-${day}`} className={`tabpane ${tab === x.t ? 'on' : ''}`} style={{ display: tab === x.t ? 'block' : 'none' }}>
+          <Boundary>
+            {x.t === 'today' && <Today />}
+            {x.t === 'plan' && <PlanScreen />}
+            {x.t === 'food' && <FoodScreen />}
+            {x.t === 'calendar' && <CalendarScreen />}
+            {x.t === 'progress' && <ProgressScreen />}
+            {x.t === 'more' && <MoreScreen sync={sync} />}
+          </Boundary>
         </div>
       ))}
 
@@ -103,7 +121,7 @@ export default function App() {
         </LayoutGroup>
       )}
       {/* przerwa widoczna także poza ekranem treningu */}
-      {top?.name !== 'workout' && hasRest && <RestBar />}
+      {restBar && <RestBar low={!!top} />}
 
       <AnimatePresence>
         {stack.map((v, i) => (
@@ -113,7 +131,7 @@ export default function App() {
             initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }}
             transition={{ type: 'tween', ease: [0.22, 0.9, 0.3, 1], duration: 0.3 }}
           >
-            {renderView(v, sync)}
+            <Boundary onBack={pop}>{renderView(v, sync)}</Boundary>
           </motion.div>
         ))}
       </AnimatePresence>

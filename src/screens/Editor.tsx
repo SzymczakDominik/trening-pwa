@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import { useStore } from '../lib/store';
+import { useEffect, useState } from 'react';
+import { defaultPlan, useStore } from '../lib/store';
 import { useNav } from '../nav';
-import { allExercises, getExercise, MUSCLES } from '../data/exercises';
+import { allExercises, getExercise, measureOf, MUSCLES, ownWeight } from '../data/exercises';
 import { Icon, NumInput, ReorderList, Sheet, Stepper, TopBar, toast } from '../components/ui';
 import { uid } from '../lib/calc';
+import { norm } from '../lib/nutrition';
 import { ExImg } from '../components/ExImg';
 import type { Equipment, Exercise, Muscle, PlannedExercise } from '../types';
 
@@ -15,7 +16,10 @@ export function ExercisePicker({ open, onClose, onPick, title = 'Dodaj ćwiczeni
   const [name, setName] = useState('');
   const [muscle, setMuscle] = useState<Muscle>('klatka');
   const [eq, setEq] = useState<Equipment>('hantle');
-  const list = allExercises().filter((e) => (!m || e.primary.includes(m)) && e.name.toLowerCase().includes(q.toLowerCase()));
+  useEffect(() => { if (open) { setQ(''); setM(null); setCreating(false); } }, [open]);
+  // szukanie bez polskich znaków i w dowolnej kolejności słów („sciaganie drazka”)
+  const words = norm(q).split(' ').filter(Boolean);
+  const list = allExercises().filter((e) => { const n = norm(e.name); return (!m || e.primary.includes(m)) && words.every((w) => n.includes(w)); });
   return (
     <Sheet open={open} onClose={onClose} title={title}>
       {!creating ? (
@@ -71,7 +75,7 @@ function EditExercise({ pe, onChange, onClose }: { pe: PlannedExercise; onChange
           <div className="chips mt8">{REST.map((r) => <button key={r} className={`chip ${pe.restSec === r ? 'on' : ''}`} onClick={() => set({ restSec: r })}>{r < 60 ? `${r}s` : `${r / 60} min`}</button>)}</div>
         </div>
         {!ex.bodyweight && (
-          <label className="field"><span>Ciężar startowy (kg, opcjonalnie)</span><NumInput className="input" value={pe.kg} onChange={(v) => set({ kg: v || undefined })} /></label>
+          <label className="field"><span>{ownWeight(ex) ? 'Dodatkowe obciążenie na start (kg, opcjonalnie)' : 'Ciężar startowy (kg, opcjonalnie)'}</span><NumInput className="input" value={pe.kg} onChange={(v) => set({ kg: v || undefined })} /></label>
         )}
         <div>
           <div className="small muted">Superseria (te same litery = wykonywane naprzemiennie)</div>
@@ -141,8 +145,12 @@ export function WorkoutEditor({ blockIndex, workoutId }: { blockIndex: number; w
 
       {editing && <EditExercise pe={editing} onClose={() => setEdit(null)} onChange={(p) => upd((l) => { const k = l.findIndex((x) => x.uid === p.uid); l[k] = p; })} />}
       <ExercisePicker open={!!picker} title={picker?.swap ? 'Zamień ćwiczenie' : 'Dodaj ćwiczenie'} onClose={() => setPicker(null)} onPick={(id) => upd((l) => {
-        if (picker?.swap) { const k = l.findIndex((x) => x.uid === picker.swap); if (k >= 0) l[k] = { ...l[k], exId: id, kg: undefined }; }
-        else { const ex = getExercise(id); l.push({ uid: uid(), exId: id, sets: 3, repMin: ex.compound ? 6 : 10, repMax: ex.compound ? 10 : 15, rir: 2, restSec: ex.compound ? 150 : 75 }); }
+        const base = defaultPlan(id, useStore.getState().data);
+        if (!picker?.swap) { l.push({ ...base, uid: uid() }); return; }
+        const k = l.findIndex((x) => x.uid === picker.swap); if (k < 0) return;
+        // zamiana powtórzeń na sekundy lub metry (np. na deskę) wymaga innego zakresu
+        const same = measureOf(getExercise(l[k].exId)) === measureOf(getExercise(id));
+        l[k] = { ...l[k], exId: id, kg: undefined, ...(same ? {} : { repMin: base.repMin, repMax: base.repMax }) };
       })} />
     </div>
   );

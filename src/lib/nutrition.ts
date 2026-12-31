@@ -31,6 +31,10 @@ export const sumEntries = (es: Pick<FoodEntry, 'n' | 'grams'>[]) => es.reduce((a
 /** Energia z makroskładników (4/4/9) – do sprawdzenia spójności wpisów użytkownika. */
 export const kcalFromMacros = (n: { p: number; c: number; f: number }) => n.p * 4 + n.c * 4 + n.f * 9;
 
+/** Ostatnia znana masa ciała z danego dnia lub wcześniej. */
+export const lastWeight = (body: { date: string; weight?: number; deleted?: boolean }[], upTo: string) =>
+  [...body].filter((b) => !b.deleted && b.weight && b.date <= upTo).sort((a, b) => a.date.localeCompare(b.date)).pop()?.weight;
+
 export const r0 = (n: number) => Math.round(n);
 export const r1 = (n: number) => Math.round(n * 10) / 10;
 /** Liczba z przecinkiem dziesiętnym do wyświetlenia. */

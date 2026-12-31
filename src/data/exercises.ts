@@ -8,6 +8,12 @@ const e = (
   step: step ?? (bodyweight ? 0 : compound ? 2.5 : equipment === 'hantle' ? 2 : 1.25),
 });
 
+/** Co wpisujemy w polu powtórzeń: powtórzenia, sekundy czy metry. */
+export type Measure = 'reps' | 'sec' | 'm';
+export const measureOf = (ex: Pick<Exercise, 'name'>): Measure => (ex.name.includes('(sekundy)') ? 'sec' : ex.name.includes('(metry)') ? 'm' : 'reps');
+/** Ćwiczenie z masą własnego ciała: wpisany ciężar to tylko dodatkowe obciążenie (podciąganie, dipy, pompki). */
+export const ownWeight = (ex: Pick<Exercise, 'bodyweight' | 'equipment'>) => !!ex.bodyweight || ex.equipment === 'masa ciała';
+
 export const EXERCISES: Exercise[] = [
   // Klatka
   e('bench', 'Wyciskanie sztangi na ławce płaskiej', ['klatka'], 'sztanga', true, ['triceps', 'barki']),

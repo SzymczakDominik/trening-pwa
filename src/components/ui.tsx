@@ -3,8 +3,10 @@ import { AnimatePresence, motion, Reorder, useDragControls } from 'motion/react'
 import {
   ArrowLeftRight, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChartNoAxesColumn, ClipboardList,
   Cloud, Dumbbell,  Ellipsis, Flame, House, Info, List, Minus, Pencil, Play, Plus, Search, Share, SkipForward, Timer, Trash2, Trophy, User, Wrench, X,
-  PersonStanding, Utensils, ScanBarcode, Droplet, Scale, Bookmark, Copy, Zap, Target, Mic,
+  PersonStanding, Utensils, ScanBarcode, Droplet, Scale, Bookmark, Copy, Zap, Target, Mic, Lock, Undo2, RotateCcw, Footprints,
 } from 'lucide-react';
+import { getExercise, measureOf, ownWeight } from '../data/exercises';
+import type { PR } from '../lib/calc';
 
 const ICONS: Record<string, typeof Check> = {
   home: House, plan: ClipboardList, cal: CalendarDays, chart: ChartNoAxesColumn, more: Ellipsis, back: ChevronLeft, close: X,
@@ -12,6 +14,7 @@ const ICONS: Record<string, typeof Check> = {
   play: Play, timer: Timer, flame: Flame, trophy: Trophy, user: User, tool: Wrench, cloud: Cloud, swap: ArrowLeftRight, info: Info,
   search: Search, body: PersonStanding, share: Share, dumbbell: Dumbbell, skip: SkipForward, list: List,
   food: Utensils, scan: ScanBarcode, drop: Droplet, scale: Scale, bookmark: Bookmark, copy: Copy, zap: Zap, target: Target, mic: Mic,
+  lock: Lock, undo: Undo2, restart: RotateCcw, steps: Footprints,
 };
 
 export function Icon({ name, size = 22, stroke = 2, fill }: { name: string; size?: number; stroke?: number; fill?: boolean }) {
@@ -114,8 +117,9 @@ export function Stepper({ value, onChange, step = 1, min = 0, max = 999, suffix 
 
 /** Pole liczbowe przyjazne dla iOS (przecinek → kropka, klawiatura dziesiętna). Zawsze wyśrodkowane. */
 export function NumInput({ value, onChange, className = 'input', placeholder, decimal = true }: { value: number | undefined; onChange: (n: number) => void; className?: string; placeholder?: string; decimal?: boolean }) {
-  const [txt, setTxt] = useState(value ? String(value) : '');
-  useEffect(() => { if (Number(txt.replace(',', '.')) !== value) setTxt(value ? String(value) : ''); /* eslint-disable-next-line */ }, [value]);
+  const show = (v?: number) => (v ? String(v).replace('.', ',') : '');
+  const [txt, setTxt] = useState(show(value));
+  useEffect(() => { if (Number(txt.replace(',', '.')) !== value) setTxt(show(value)); /* eslint-disable-next-line */ }, [value]);
   return (
     <input
       className={className} inputMode={decimal ? 'decimal' : 'numeric'} placeholder={placeholder ?? '0'} value={txt}
@@ -130,7 +134,7 @@ export function Ring({ value, size = 64, stroke = 7, color = 'var(--accent)', ch
   return (
     <div style={{ position: 'relative', width: size, height: size, flex: 'none' }}>
       <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }}>
-        <circle cx={size / 2} cy={size / 2} r={r} stroke="rgba(255,255,255,.08)" strokeWidth={stroke} fill="none" />
+        <circle cx={size / 2} cy={size / 2} r={r} stroke="var(--track)" strokeWidth={stroke} fill="none" />
         <circle cx={size / 2} cy={size / 2} r={r} stroke={color} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - Math.min(1, Math.max(0, value)))} style={{ transition: 'stroke-dashoffset .25s linear, stroke .3s' }} />
       </svg>
       <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column' }}>{children}</div>
@@ -170,10 +174,29 @@ export function CountUp({ value, format = (n: number) => String(Math.round(n)) }
 }
 
 export const kgFmt = (n: number) => (Math.round(n * 10) / 10).toLocaleString('pl-PL');
+/** Ciężar na sztandze czy hantlach dokładnie tak, jak go wpisano (krok bywa 1,25 kg). */
+export const loadFmt = (n: number) => n.toLocaleString('pl-PL', { maximumFractionDigits: 2 });
 export const bigFmt = (n: number) => n >= 10000 ? `${(n / 1000).toLocaleString('pl-PL', { maximumFractionDigits: 1 })} t` : `${Math.round(n).toLocaleString('pl-PL')} kg`;
 
+/** Seria słownie, zależnie od ćwiczenia: „60 kg × 10”, „12 powt.”, „+5 kg × 8”, „45 s”, „20 kg · 40 m”. */
+export function setFmt(exId: string, s: { kg: number; reps: number }, short = false): string {
+  const ex = getExercise(exId); const m = measureOf(ex); const kg = loadFmt(s.kg);
+  if (m !== 'reps') { const u = `${s.reps} ${m === 'sec' ? 's' : 'm'}`; return s.kg ? (short ? `${kg}/${u}` : `${kg} kg · ${u}`) : u; }
+  const own = ownWeight(ex);
+  if (own && !s.kg) return short ? `${s.reps}×` : `${s.reps} powt.`;
+  const plus = own ? '+' : '';
+  return short ? `${plus}${kg}×${s.reps}` : `${plus}${kg} kg × ${s.reps}`;
+}
+/** Rekord słownie: „62,5 kg”, „60 kg × 10”, „50 s”. Z `was` – poprzedni najlepszy wynik. */
+export function prFmt(p: PR, was = false): string {
+  if (p.type === 'set') return setFmt(p.exId, was ? p.was : p.set);
+  return `${ownWeight(getExercise(p.exId)) ? '+' : ''}${loadFmt(was ? p.prev : p.value)} kg`;
+}
+/** Polska odmiana: plural(3, 'seria', 'serie', 'serii') → „serie”. */
+export const plural = (n: number, one: string, few: string, many: string) => (n === 1 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many);
 
-function ReorderRow<T>({ item, className, children }: { item: T; className?: string; children: (handle: ReactNode) => ReactNode }) {
+
+function ReorderRow({ item, className, children }: { item: string; className?: string; children: (handle: ReactNode) => ReactNode }) {
   const controls = useDragControls();
   const ref = useRef<HTMLElement | null>(null);
   const st = useRef<{ t: number; x: number; y: number; active: boolean }>({ t: 0, x: 0, y: 0, active: false });
@@ -189,6 +212,8 @@ function ReorderRow<T>({ item, className, children }: { item: T; className?: str
     }, e.pointerType === 'mouse' ? 0 : 280);
   };
   const cancel = () => window.clearTimeout(st.current.t);
+  // koniec przeciągania: także gdy system przerwie gest albo arkusz zamknie się w trakcie
+  const release = () => { cancel(); if (st.current.active) { st.current.active = false; delete document.body.dataset.reorder; } };
   const onPointerMove = (e: React.PointerEvent) => {
     const s0 = st.current;
     if (!s0.active && Math.hypot(e.clientX - s0.x, e.clientY - s0.y) > 8) cancel();
@@ -196,14 +221,15 @@ function ReorderRow<T>({ item, className, children }: { item: T; className?: str
   useEffect(() => {
     const el = ref.current; if (!el) return;
     const block = (e: TouchEvent) => { if (st.current.active && e.cancelable) e.preventDefault(); };
-    const noClick = (e: Event) => { if (st.current.active) { e.stopPropagation(); e.preventDefault(); st.current.active = false; } };
+    const noClick = (e: Event) => { if (st.current.active) { e.stopPropagation(); e.preventDefault(); release(); } };
     el.addEventListener('touchmove', block, { passive: false });
     el.addEventListener('click', noClick, true);
-    return () => { el.removeEventListener('touchmove', block); el.removeEventListener('click', noClick, true); window.clearTimeout(st.current.t); };
+    return () => { el.removeEventListener('touchmove', block); el.removeEventListener('click', noClick, true); release(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
     <Reorder.Item value={item} dragListener={false} dragControls={controls} className={className} ref={ref as never}
-      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => { cancel(); window.setTimeout(() => { st.current.active = false; delete document.body.dataset.reorder; }, 50); }} onPointerCancel={() => { cancel(); delete document.body.dataset.reorder; }}
+      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => { cancel(); window.setTimeout(release, 50); }} onPointerCancel={release}
       style={{ position: 'relative', touchAction: 'pan-y', WebkitUserSelect: 'none', userSelect: 'none', WebkitTouchCallout: 'none' } as never}
       whileDrag={{ scale: 1.02, boxShadow: '0 12px 30px rgba(0,0,0,.45)', zIndex: 5, background: 'var(--surface2)' }}
       transition={{ type: 'spring', damping: 30, stiffness: 500 }}>
@@ -217,10 +243,12 @@ export function ReorderList<T>({ items, getKey, onReorder, rowClass, children }:
   items: T[]; getKey: (x: T) => string; onReorder: (next: T[]) => void; rowClass?: (x: T) => string;
   children: (item: T, index: number, handle: ReactNode) => ReactNode;
 }) {
+  // przeciągamy po stałych identyfikatorach: obiekty zmieniają się przy każdym zapisie stanu
+  const move = (keys: string[]) => { const m = new Map(items.map((x) => [getKey(x), x])); onReorder(keys.map((k) => m.get(k)!).filter(Boolean)); };
   return (
-    <Reorder.Group axis="y" values={items} onReorder={onReorder} as="div" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+    <Reorder.Group axis="y" values={items.map(getKey)} onReorder={move} as="div" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
       {items.map((it, i) => (
-        <ReorderRow key={getKey(it)} item={it} className={rowClass?.(it)}>{(h) => children(it, i, h)}</ReorderRow>
+        <ReorderRow key={getKey(it)} item={getKey(it)} className={rowClass?.(it)}>{(h) => children(it, i, h)}</ReorderRow>
       ))}
     </Reorder.Group>
   );
