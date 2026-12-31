@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useStore, liveSessions } from '../lib/store';
 import { useNav } from '../nav';
-import { getExercise, MUSCLES } from '../data/exercises';
-import { addDays, bestE1rm, e1rm, findPRs, fmtDate, fmtDuration, fmtShort, historyFor, mondayOf, muscleSets, sessionSets, sessionVolume, todayStr, WEEKLY_SETS, workSets } from '../lib/calc';
+import { getExercise, measureOf, MUSCLES, ownWeight } from '../data/exercises';
+import { addDays, bestE1rm, bestScore, findPRs, fmtDate, fmtShort, historyFor, markDeload, mondayOf, muscleSets, sessionSets, sessionVolume, todayStr, WEEKLY_SETS, workSets } from '../lib/calc';
 import { BarChart, LineChart } from '../components/charts';
-import { Icon, NumInput, Seg, TopBar, bigFmt, kgFmt, toast } from '../components/ui';
+import { Icon, NumInput, Seg, TopBar, bigFmt, kgFmt, loadFmt, plural, prFmt, setFmt, toast } from '../components/ui';
 import { ExImg } from '../components/ExImg';
+import { SessionSummary } from '../components/SessionSummary';
 import type { Session } from '../types';
 
 type PTab = 'overview' | 'exercises' | 'body';
@@ -83,8 +84,8 @@ function Overview() {
         {prs.length ? prs.map(({ s, pr }, i) => (
           <button key={i} className="item" style={{ width: '100%', textAlign: 'left' }} onClick={() => push({ name: 'exercise', id: pr.exId })}>
             <ExImg id={pr.exId} size="sq" />
-            <div className="grow"><div className="t">{getExercise(pr.exId).name}</div><div className="s">{fmtDate(s.date)} · {pr.type === 'kg' ? 'ciężar' : 'szac. 1RM'}</div></div>
-            <div className="bold accent num">{kgFmt(pr.value)} kg</div>
+            <div className="grow"><div className="t">{getExercise(pr.exId).name}</div><div className="s">{fmtDate(s.date)} · {pr.type === 'kg' ? 'największy ciężar' : 'najlepsza seria'}</div></div>
+            <div className="bold accent num" style={{ flex: 'none' }}>{prFmt(pr)}</div>
           </button>
         )) : <div className="small muted">Rekordy pojawią się od drugiego treningu danego ćwiczenia.</div>}
       </div>
@@ -107,9 +108,10 @@ function ExerciseList() {
   const ids = [...new Set(sessions.flatMap((s) => s.entries.filter((e) => workSets(e).length).map((e) => e.exId)))];
   const rows = ids.map((id) => {
     const h = historyFor(id, sessions);
-    const best = Math.max(...h.map((x) => bestE1rm(x.en)));
-    const first = bestE1rm(h[h.length - 1].en);
-    return { id, n: h.length, best, gain: first ? (best / first - 1) * 100 : 0, last: h[0].s.date };
+    const best = Math.max(...h.map((x) => bestScore(x.en)));
+    const first = bestScore(h[h.length - 1].en);
+    const kg = h.some((x) => bestE1rm(x.en) > 0);
+    return { id, n: h.length, best: kg ? `${kgFmt(best)} kg` : setFmt(id, { kg: 0, reps: best }).replace(/^0 kg × (\d+)$/, '$1 powt.'), gain: first ? (best / first - 1) * 100 : 0, last: h[0].s.date };
   }).sort((a, b) => b.last.localeCompare(a.last));
   if (!rows.length) return <div className="empty mt24">Zrób pierwszy trening, a tu pojawi się progres każdego ćwiczenia.</div>;
   return (
@@ -119,10 +121,10 @@ function ExerciseList() {
           <ExImg id={r.id} size="sq" />
           <div className="grow">
             <div className="bold" style={{ lineHeight: 1.25 }}>{getExercise(r.id).name}</div>
-            <div className="xs muted" style={{ marginTop: 3 }}>{r.n} sesji · ostatnio {fmtShort(r.last)}</div>
+            <div className="xs muted" style={{ marginTop: 3 }}>{r.n} {plural(r.n, 'trening', 'treningi', 'treningów')} · ostatnio {fmtShort(r.last)}</div>
           </div>
           <div style={{ textAlign: 'right' }}>
-            <div className="bold num">{r.best ? `${kgFmt(r.best)} kg` : '–'}</div>
+            <div className="bold num" style={{ whiteSpace: 'nowrap' }}>{r.best}</div>
             {r.gain > 0.5 && <div className="xs accent">▲ {Math.round(r.gain)}%</div>}
           </div>
         </button>
@@ -136,21 +138,30 @@ export function ExerciseDetail({ id }: { id: string }) {
   const { pop, push } = useNav();
   const ex = getExercise(id);
   const [range, setRange] = useState<'1m' | '3m' | '6m' | 'all'>('3m');
-  const [metric, setMetric] = useState<'e1rm' | 'kg' | 'vol' | 'reps'>(ex.bodyweight ? 'reps' : 'e1rm');
-  const hist = historyFor(id, liveSessions(data)).reverse();
+  const m = measureOf(ex); const own = ownWeight(ex);
+  const unit = m === 'sec' ? 's' : m === 'm' ? 'm' : 'powt.';
+  // 1RM i objętość tylko tam, gdzie znamy cały ciężar i liczymy powtórzenia
+  const metrics: { v: 'e1rm' | 'kg' | 'vol' | 'reps'; l: string }[] = m !== 'reps' || own
+    ? [{ v: 'reps', l: m === 'sec' ? 'Czas' : m === 'm' ? 'Dystans' : 'Powtórzenia' }, { v: 'kg', l: own ? 'Dodatkowe kg' : 'Ciężar' }]
+    : [{ v: 'e1rm', l: '1RM' }, { v: 'kg', l: 'Ciężar' }, { v: 'vol', l: 'Objętość' }, { v: 'reps', l: 'Powt.' }];
+  const [metric, setMetric] = useState(metrics[0].v);
+  const hist = historyFor(id, markDeload(liveSessions(data), data.program)).reverse();
   const from = range === 'all' ? '0000' : addDays(todayStr(), -({ '1m': 30, '3m': 91, '6m': 182 }[range]));
-  const pts = hist.filter((h) => h.s.date >= from).map((h) => {
+  // tydzień odciążenia jest celowo lżejszy, więc na wykresie siły wyglądałby jak regres
+  const pts = hist.filter((h) => h.s.date >= from && !(metric === 'e1rm' && h.s.deload)).map((h) => {
     const ws = workSets(h.en);
-    const y = metric === 'e1rm' ? bestE1rm(h.en) : metric === 'kg' ? Math.max(...ws.map((s) => s.kg)) : metric === 'vol' ? ws.reduce((a, s) => a + s.kg * s.reps, 0) : ws.reduce((a, s) => a + s.reps, 0);
+    const y = metric === 'e1rm' ? Math.round(bestE1rm(h.en) * 10) / 10 : metric === 'kg' ? Math.max(...ws.map((s) => s.kg)) : metric === 'vol' ? ws.reduce((a, s) => a + s.kg * s.reps, 0) : ws.reduce((a, s) => a + s.reps, 0);
     return { x: h.s.startedAt, y, label: fmtShort(h.s.date) };
   });
   const allSets = hist.flatMap((h) => workSets(h.en).map((s) => ({ ...s, date: h.s.date })));
   const repPR = [1, 3, 5, 8, 10, 12].map((r) => {
     const c = allSets.filter((s) => s.reps >= r);
-    const best = c.reduce((a, s) => (s.kg > (a?.kg ?? -1) ? s : a), undefined as (typeof allSets)[0] | undefined);
+    const best = c.reduce((a, s) => (!a || s.kg > a.kg || (s.kg === a.kg && s.reps > a.reps) ? s : a), undefined as (typeof allSets)[0] | undefined);
     return { r, best };
   });
-  const bestE = allSets.reduce((a, s) => Math.max(a, e1rm(s.kg, s.reps, s.rir)), 0);
+  const bestE = Math.max(0, ...hist.map((h) => bestE1rm(h.en)));
+  const maxKg = Math.max(0, ...allSets.map((s) => s.kg));
+  const maxReps = Math.max(0, ...allSets.map((s) => s.reps));
   const ys = pts.map((p) => p.y);
 
   return (
@@ -159,24 +170,26 @@ export function ExerciseDetail({ id }: { id: string }) {
       <ExImg id={id} size="hero16" animate />
       <div className="small muted mt12 center">{ex.primary.join(', ')}{ex.secondary?.length ? ` · pomocniczo: ${ex.secondary.join(', ')}` : ''} · {ex.equipment}</div>
       <div className="grid3 mt16">
-        <div className="card stat"><b style={{ fontSize: 20 }}>{bestE ? kgFmt(bestE) : '–'}</b><span>szac. 1RM (kg)</span></div>
-        <div className="card stat"><b style={{ fontSize: 20 }}>{allSets.length ? kgFmt(Math.max(...allSets.map((s) => s.kg))) : '–'}</b><span>maks. ciężar</span></div>
-        <div className="card stat"><b style={{ fontSize: 20 }}>{hist.length}</b><span>sesji</span></div>
+        {metrics[0].v === 'e1rm'
+          ? <div className="card stat"><b style={{ fontSize: 20 }}>{bestE ? kgFmt(bestE) : '–'}</b><span>szac. 1RM (kg)</span></div>
+          : <div className="card stat"><b style={{ fontSize: 20 }}>{maxReps ? `${maxReps} ${unit}` : '–'}</b><span>najlepsza seria</span></div>}
+        <div className="card stat"><b style={{ fontSize: 20 }}>{maxKg ? `${own ? '+' : ''}${loadFmt(maxKg)}` : '–'}</b><span>{own ? 'dodatkowe kg' : 'maks. ciężar'}</span></div>
+        <div className="card stat"><b style={{ fontSize: 20 }}>{hist.length}</b><span>{plural(hist.length, 'trening', 'treningi', 'treningów')}</span></div>
       </div>
       <div className="card mt12">
         <div className="chips">{(['1m', '3m', '6m', 'all'] as const).map((r) => <button key={r} className={`chip ${range === r ? 'on' : ''}`} onClick={() => setRange(r)}>{r === 'all' ? 'Wszystko' : r.toUpperCase().replace('M', ' mies.')}</button>)}</div>
-        <div className="mt12"><Seg value={metric} onChange={setMetric} options={[{ v: 'e1rm', l: '1RM' }, { v: 'kg', l: 'Ciężar' }, { v: 'vol', l: 'Objętość' }, { v: 'reps', l: 'Powt.' }]} /></div>
-        <div className="mt12"><LineChart points={pts} unit={metric === 'reps' ? 'powt.' : 'kg'} color={metric === 'vol' ? 'var(--violet)' : 'var(--accent)'} /></div>
-        {pts.length > 1 && <div className="grid2 mt8 small"><div className="card2">Min: <b className="num">{kgFmt(Math.min(...ys))}</b></div><div className="card2">Maks: <b className="num">{kgFmt(Math.max(...ys))}</b></div></div>}
+        <div className="mt12"><Seg value={metric} onChange={setMetric} options={metrics} /></div>
+        <div className="mt12"><LineChart points={pts} unit={metric === 'reps' ? unit : 'kg'} color={metric === 'vol' ? 'var(--violet)' : 'var(--accent)'} /></div>
+        {pts.length > 1 && <div className="grid2 mt8 small"><div className="card2">Min: <b className="num">{loadFmt(Math.min(...ys))}</b></div><div className="card2">Maks: <b className="num">{loadFmt(Math.max(...ys))}</b></div></div>}
       </div>
-      <p className="xs muted mt8">Szacowany 1RM liczony wzorem Epleya z uwzględnieniem zapasu (RIR): ciężar × (1 + (powt. + RIR) / 30).</p>
+      <p className="xs muted mt8">{metrics[0].v === 'e1rm' ? 'Szacowany 1RM liczony wzorem Epleya z uwzględnieniem zapasu (RIR): ciężar × (1 + (powt. + RIR) / 30). Wykres 1RM pomija tygodnie odciążenia.' : `Wykres pokazuje sumę z całego treningu${own ? ', a ciężar to dodatkowe obciążenie ponad masę ciała' : ''}.`}</p>
 
-      {!ex.bodyweight && allSets.length > 0 && (
+      {m === 'reps' && !own && allSets.length > 0 && (
         <>
           <div className="section-h"><h2>Rekordy powtórzeń</h2></div>
           <div className="card">
             <table className="t"><thead><tr><th>Powt.</th><th>Najwięcej kg</th><th>Data</th></tr></thead><tbody>
-              {repPR.filter((x) => x.best).map((x) => <tr key={x.r}><td>{x.r}+</td><td className="bold num">{kgFmt(x.best!.kg)} kg × {x.best!.reps}</td><td className="muted">{fmtShort(x.best!.date)}</td></tr>)}
+              {repPR.filter((x) => x.best).map((x) => <tr key={x.r}><td>{x.r}+</td><td className="bold num">{loadFmt(x.best!.kg)} kg × {x.best!.reps}</td><td className="muted">{fmtShort(x.best!.date)}</td></tr>)}
             </tbody></table>
           </div>
         </>
@@ -187,9 +200,9 @@ export function ExerciseDetail({ id }: { id: string }) {
         <button key={h.s.id} className="list-btn" onClick={() => push({ name: 'session', id: h.s.id })}>
           <div className="grow">
             <div className="bold">{fmtDate(h.s.date)}</div>
-            <div className="small muted">{workSets(h.en).map((s) => `${kgFmt(s.kg)}×${s.reps}${s.rir != null ? ` @${s.rir}` : ''}`).join('  ·  ')}</div>
+            <div className="small muted">{workSets(h.en).map((s) => `${setFmt(id, s, true)}${s.rir != null ? ` @${s.rir}` : ''}`).join('  ·  ')}</div>
           </div>
-          <div className="small num">{kgFmt(bestE1rm(h.en))}</div>
+          {bestE1rm(h.en) > 0 && <div className="small num">{kgFmt(bestE1rm(h.en))}</div>}
         </button>
       ))}
       {!hist.length && <div className="empty">Brak historii dla tego ćwiczenia</div>}
@@ -200,31 +213,14 @@ export function ExerciseDetail({ id }: { id: string }) {
 export function SessionDetail({ id }: { id: string }) {
   const data = useStore((s) => s.data);
   const del = useStore((s) => s.deleteSession);
-  const { pop, push } = useNav();
+  const { pop } = useNav();
   const s = data.sessions.find((x) => x.id === id);
   if (!s || s.deleted) return <div className="screen"><TopBar onBack={pop} title="Trening usunięty" /></div>;
-  const prs = findPRs(s, data.sessions);
-  const feel = s.feel ? ['😫', '😕', '😐', '🙂', '💪'][s.feel - 1] : null;
   return (
     <div className="screen">
       <TopBar title={s.workoutName} onBack={pop} />
-      <div className="small muted">{fmtDate(s.date)}{s.week ? ` · tydzień programu ${s.week}` : ''}{feel ? ` · ${feel}` : ''}</div>
-      <div className="grid3 mt16">
-        <div className="card stat"><b style={{ fontSize: 18 }}>{s.finishedAt && s.entries.length ? fmtDuration(s.finishedAt - s.startedAt) : '–'}</b><span>czas</span></div>
-        <div className="card stat"><b style={{ fontSize: 18 }}>{bigFmt(sessionVolume(s))}</b><span>objętość</span></div>
-        <div className="card stat"><b style={{ fontSize: 18 }}>{sessionSets(s)}</b><span>serie</span></div>
-      </div>
-      {prs.length > 0 && <div className="card mt12"><div className="bold row"><span className="accent"><Icon name="trophy" size={18} /></span> Rekordy</div>{prs.map((p) => <div key={p.exId} className="small mt8">{getExercise(p.exId).name}: <b className="accent">{kgFmt(p.value)} kg</b> {p.type === 'e1rm' ? '(szac. 1RM)' : ''}</div>)}</div>}
-      {s.note && <div className="card mt12 small">{s.note}</div>}
-      <div className="stack mt12">
-        {s.entries.map((en) => (
-          <button key={en.uid} className="card" style={{ textAlign: 'left' }} onClick={() => push({ name: 'exercise', id: en.exId })}>
-            <div className="row"><ExImg id={en.exId} size="sm" /><div className="bold grow" style={{ lineHeight: 1.25 }}>{getExercise(en.exId).name}</div><span className="xs muted">1RM ≈ {kgFmt(bestE1rm(en))}</span></div>
-            <div className="small muted mt8">{workSets(en).map((x, i) => <span key={i} style={{ marginRight: 12 }}>{kgFmt(x.kg)} × {x.reps}{x.rir != null ? <span className="violet"> @{x.rir}</span> : null}</span>)}</div>
-          </button>
-        ))}
-        {!s.entries.length && <div className="card small muted">Trening oznaczony ręcznie w kalendarzu (bez szczegółów).</div>}
-      </div>
+      <div className="small muted">{fmtDate(s.date)}</div>
+      <SessionSummary s={s} />
       <button className="btn danger block mt24" onClick={() => { if (confirm('Usunąć ten trening ze statystyk?')) { del(s.id); pop(); toast('Usunięto'); } }}><Icon name="trash" size={18} /> Usuń trening</button>
     </div>
   );

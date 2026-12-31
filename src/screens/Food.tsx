@@ -4,16 +4,13 @@ import '../food.css';
 import { useStore } from '../lib/store';
 import { useNav } from '../nav';
 import { addDays, DAY_SHORT, fromStr, mondayOf, MONTHS_GEN, todayStr, DAY_LONG, weekday, workoutKcal } from '../lib/calc';
-import { ACTIVITY, MEALS, MODES, computeGoals, splitOf, dayEntries, dayWater, entryMacros, r0, sumEntries } from '../lib/nutrition';
+import { ACTIVITY, MEALS, MODES, computeGoals, splitOf, dayEntries, dayWater, entryMacros, lastWeight, r0, sumEntries } from '../lib/nutrition';
 import { useHealth } from '../lib/health';
 import { Icon, NumInput, Ring, Seg, Sheet, Stepper, TopBar, kgFmt, toast } from '../components/ui';
 import { EntrySheet, SaveMealSheet } from './FoodAdd';
 import { MacroSplitEditor } from './FoodMacros';
 import { VoiceSheet } from './FoodVoice';
 import type { Activity, DietMode, FoodEntry, MacroSplit, MealKey } from '../types';
-
-const lastWeight = (body: { date: string; weight?: number; deleted?: boolean }[], upTo: string) =>
-  [...body].filter((b) => !b.deleted && b.weight && b.date <= upTo).sort((a, b) => a.date.localeCompare(b.date)).pop()?.weight;
 
 function dayLabel(date: string) {
   const t = todayStr();

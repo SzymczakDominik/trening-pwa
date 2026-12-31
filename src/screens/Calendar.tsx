@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore, liveSessions } from '../lib/store';
 import { useNav } from '../nav';
-import { addDays, DAY_SHORT, fmtDate, fmtShort, fromStr, MONTHS, mondayOf, pad, programPosition, sessionVolume, todayStr, uid, weekday } from '../lib/calc';
-import { Icon, bigFmt, toast } from '../components/ui';
+import { addDays, DAY_SHORT, fmtDate, fmtShort, fromStr, MONTHS, mondayOf, pad, programPosition, sessionSets, sessionVolume, todayStr, uid, weekday } from '../lib/calc';
+import { Icon, bigFmt, plural, toast } from '../components/ui';
 
 export function CalendarScreen() {
   const data = useStore((s) => s.data);
@@ -10,6 +10,10 @@ export function CalendarScreen() {
   const today = todayStr();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [sel, setSel] = useState(today);
+  // na mniejszych telefonach opis dnia jest pod kalendarzem, poza ekranem – po wybraniu dnia podjeżdża w górę
+  const panel = useRef<HTMLDivElement>(null);
+  const picked = useRef(false);
+  useEffect(() => { if (picked.current) panel.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [sel]);
   const p = data.program;
   const sessions = liveSessions(data);
   const byDate = new Map<string, typeof sessions>();
@@ -67,9 +71,11 @@ export function CalendarScreen() {
           {days.map((d) => {
             const i = info(d); const done = byDate.has(d);
             const cls = ['c', d.slice(0, 7) !== month && 'out', d === today && 'today', done && 'done', !done && i.plan && (d < today ? 'miss' : 'plan'), i.deload && 'deload', i.bstart && 'bstart', d === sel && 'sel'].filter(Boolean).join(' ');
-            return <button key={d} className={cls} onClick={() => setSel(d)}>{fromStr(d).getDate()}</button>;
+            const tap = () => { picked.current = !done; setSel(d); if (done) push({ name: 'day', date: d }); };
+            return <button key={d} className={cls} aria-label={`${fmtDate(d)}${done ? ', trening zrobiony, otwórz podsumowanie' : ''}`} onClick={tap}>{fromStr(d).getDate()}</button>;
           })}
         </div>
+        {byDate.size > 0 && <p className="xs muted mt12">Dotknij zrobionego dnia, żeby otworzyć jego podsumowanie.</p>}
         <div className="legend mt12">
           <span><i style={{ background: 'var(--accent)' }} />zrobiony</span>
           <span><i style={{ background: 'var(--muted)', borderRadius: 5 }} />zaplanowany</span>
@@ -79,20 +85,25 @@ export function CalendarScreen() {
         </div>
       </div>
 
-      <div className="section-h"><h2>{fmtDate(sel)}</h2>{selPos && <span className="small muted">{selPos.block.name} · tydz. {selPos.weekInBlock}</span>}</div>
-      {selSessions.map((s) => (
-        <button key={s.id} className="list-btn" onClick={() => push({ name: 'session', id: s.id })}>
-          <div className="badge" style={{ background: 'var(--accent)', color: 'var(--accent-ink)' }}><Icon name="check" size={16} stroke={3} /></div>
-          <div className="grow"><div className="bold">{s.workoutName}</div><div className="xs muted">{s.entries.length} ćwiczeń · {bigFmt(sessionVolume(s))}</div></div>
-          <Icon name="right" />
-        </button>
-      ))}
-      {!selSessions.length && (
-        <div className="card small muted">
-          {selInfo.plan ? (sel < today ? 'Zaplanowany dzień treningowy – brak zapisanego treningu.' : 'Zaplanowany dzień treningowy.') : 'Dzień bez treningu.'}
-          {sel <= today && <button className="btn sm mt12" style={{ display: 'flex' }} onClick={markDone}><Icon name="check" size={16} /> Oznacz jako zrobiony</button>}
-        </div>
-      )}
+      <div ref={panel} className="daypanel">
+        <div className="section-h"><h2>{fmtDate(sel)}</h2>{selPos && <span className="small muted">{selPos.block.name} · tydz. {selPos.weekInBlock}</span>}</div>
+        {selSessions.map((s) => {
+          const n = sessionSets(s);
+          return (
+            <button key={s.id} className="list-btn" onClick={() => push({ name: 'day', date: s.date })}>
+              <div className="badge" style={{ background: 'var(--accent)', color: 'var(--accent-ink)' }}><Icon name="check" size={16} stroke={3} /></div>
+              <div className="grow"><div className="bold">{s.workoutName}</div><div className="xs muted">{s.entries.length ? `${n} ${plural(n, 'seria', 'serie', 'serii')} · ${bigFmt(sessionVolume(s))} · zobacz podsumowanie` : 'oznaczony ręcznie'}</div></div>
+              <Icon name="right" />
+            </button>
+          );
+        })}
+        {!selSessions.length && (
+          <div className="card small muted">
+            {selInfo.plan ? (sel < today ? 'Zaplanowany dzień treningowy – brak zapisanego treningu.' : 'Zaplanowany dzień treningowy.') : 'Dzień bez treningu.'}
+            {sel <= today && <button className="btn sm mt12" style={{ display: 'flex' }} onClick={markDone}><Icon name="check" size={16} /> Oznacz jako zrobiony</button>}
+          </div>
+        )}
+      </div>
 
       {p && (
         <>

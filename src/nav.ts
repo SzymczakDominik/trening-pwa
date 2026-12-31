@@ -9,6 +9,7 @@ export type View =
   | { name: 'workout' }
   | { name: 'exercise'; id: string }
   | { name: 'session'; id: string }
+  | { name: 'day'; date: string }
   | { name: 'tools' }
   | { name: 'account' }
   | { name: 'settings' }
@@ -27,6 +28,8 @@ interface Nav {
   stack: View[];
   setTab(t: Tab): void;
   push(v: View): void;
+  /** otwiera trening albo wraca do już otwartego (nigdy dwóch naraz) */
+  openWorkout(): void;
   pop(): void;
   reset(): void;
 }
@@ -35,7 +38,9 @@ export const useNav = create<Nav>((set) => ({
   tab: 'today',
   stack: [],
   setTab: (tab) => set({ tab, stack: [] }),
-  push: (v) => { set((s) => ({ stack: [...s.stack, v] })); window.scrollTo(0, 0); },
+  // podwójne stuknięcie nie otwiera dwa razy tego samego ekranu
+  push: (v) => { set((s) => (JSON.stringify(s.stack[s.stack.length - 1]) === JSON.stringify(v) ? {} : { stack: [...s.stack, v] })); window.scrollTo(0, 0); },
+  openWorkout: () => set((s) => { const i = s.stack.findIndex((v) => v.name === 'workout'); return { stack: i >= 0 ? s.stack.slice(0, i + 1) : [...s.stack, { name: 'workout' }] }; }),
   pop: () => set((s) => ({ stack: s.stack.slice(0, -1) })),
   reset: () => set({ stack: [] }),
 }));

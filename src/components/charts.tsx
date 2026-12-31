@@ -29,7 +29,7 @@ export function LineChart({ points, unit = '', color = 'var(--accent)' }: { poin
     <div>
       <div className="between small" style={{ minHeight: 22 }}>
         <span className="muted">{s.label}</span>
-        <span className="bold num" style={{ color }}>{(Math.round(s.y * 10) / 10).toLocaleString('pl-PL')} {unit}</span>
+        <span className="bold num" style={{ color }}>{s.y.toLocaleString('pl-PL', { maximumFractionDigits: 2 })} {unit}</span>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', touchAction: 'pan-y' }}
         onPointerMove={(e) => {
@@ -46,13 +46,13 @@ export function LineChart({ points, unit = '', color = 'var(--accent)' }: { poin
         </defs>
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={PL} x2={W - PR} y1={sy(t)} y2={sy(t)} stroke="rgba(255,255,255,.07)" />
+            <line x1={PL} x2={W - PR} y1={sy(t)} y2={sy(t)} stroke="var(--track)" />
             <text x={PL - 6} y={sy(t) + 4} textAnchor="end" fontSize="10" fill="#8b8f9a">{Math.round(t * 10) / 10}</text>
           </g>
         ))}
         {points.length > 1 && <path d={area} fill="url(#lg)" />}
         <path d={d} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
-        {points.map((p, i) => <circle key={i} cx={sx(p.x)} cy={sy(p.y)} r={i === si ? 5 : 3} fill={i === si ? color : '#0e0f12'} stroke={color} strokeWidth="2" />)}
+        {points.map((p, i) => <circle key={i} cx={sx(p.x)} cy={sy(p.y)} r={i === si ? 5 : 3} fill={i === si ? color : 'var(--surface)'} stroke={color} strokeWidth="2" />)}
         <text x={PL} y={H - 6} fontSize="10" fill="#8b8f9a">{points[0].label}</text>
         {points.length > 1 && <text x={W - PR} y={H - 6} fontSize="10" fill="#8b8f9a" textAnchor="end">{points[points.length - 1].label}</text>}
       </svg>

@@ -80,7 +80,7 @@ export function PlanScreen() {
         <h1 className="title">Plan</h1>
         <div className="empty">Nie masz aktywnego planu.</div>
         <button className="btn primary block" onClick={() => push({ name: 'onboarding' })}>Dopasuj plan do mnie</button>
-        <button className="btn ghost block mt8" onClick={() => push({ name: 'library' })}>Przeglądaj biblioteką planów</button>
+        <button className="btn ghost block mt8" onClick={() => push({ name: 'library' })}>Przeglądaj bibliotekę planów</button>
       </div>
     );
   }

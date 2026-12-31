@@ -1,5 +1,5 @@
 import type { Block, EntryLog, Exercise, Muscle, PlannedExercise, Program, Session, SetLog } from '../types';
-import { getExercise } from '../data/exercises';
+import { getExercise, measureOf, ownWeight } from '../data/exercises';
 
 /* ───────── daty (czas lokalny) ───────── */
 export const pad = (n: number) => String(n).padStart(2, '0');
@@ -77,9 +77,13 @@ export function e1rm(kg: number, reps: number, rir = 0) {
   return r <= 1 ? kg : kg * (1 + r / 30);
 }
 export const workSets = (en: EntryLog) => en.sets.filter((s) => s.done && !s.warmup && s.reps > 0);
-export const entryVolume = (en: EntryLog) => workSets(en).reduce((a, s) => a + s.kg * s.reps, 0);
+/** Objętość ma sens tylko dla powtórzeń (nie dla sekund deski ani metrów spaceru farmera). */
+const countsReps = (en: EntryLog) => measureOf(getExercise(en.exId)) === 'reps';
+/** 1RM liczymy tam, gdzie znamy cały ciężar: przy podciąganiu czy dipach wpisane kg to tylko dodatek do masy ciała. */
+const has1rm = (en: EntryLog) => countsReps(en) && !ownWeight(getExercise(en.exId));
+export const entryVolume = (en: EntryLog) => (countsReps(en) ? workSets(en).reduce((a, s) => a + s.kg * s.reps, 0) : 0);
 export const sessionVolume = (s: Session) => s.entries.reduce((a, en) => a + entryVolume(en), 0);
-export const bestE1rm = (en: EntryLog) => Math.max(0, ...workSets(en).map((s) => e1rm(s.kg, s.reps, s.rir)));
+export const bestE1rm = (en: EntryLog) => (has1rm(en) ? Math.max(0, ...workSets(en).map((s) => e1rm(s.kg, s.reps, s.rir))) : 0);
 export const sessionSets = (s: Session) => s.entries.reduce((a, en) => a + workSets(en).length, 0);
 
 export function muscleSets(sessions: Session[]): Record<Muscle, number> {
@@ -120,50 +124,97 @@ function topSet(sets: SetLog[]) {
   return sets.reduce((a, b) => (b.kg > a.kg || (b.kg === a.kg && b.reps > a.reps) ? b : a), sets[0]);
 }
 
+/** Uzupełnia znacznik odciążenia w starszych treningach: tydzień programu i zaplanowany zapas (w odciążeniu zawsze co najmniej 3). */
+export function markDeload(sessions: Session[], p?: Program): Session[] {
+  if (!p) return sessions;
+  return sessions.map((s) => (s.deload != null || s.programId !== p.id || s.date < p.startDate ? s
+    : { ...s, deload: programPosition(p, s.date).deload && s.entries.every((e) => !e.plan || e.plan.rir >= 3) }));
+}
+
+const kgTxt = (n: number) => String(+n.toFixed(2)).replace('.', ',');
+
 export function suggest(pe: PlannedExercise, ex: Exercise, sessions: Session[], pos?: Pick<ProgramPosition, 'deload' | 'targetRirShift'>, stepOverride?: number): Suggestion {
   const shift = pos?.targetRirShift ?? 0;
   const rir = Math.max(0, pe.rir + shift);
+  const own = ownWeight(ex);
   const step = ex.bodyweight ? 0 : stepOverride && !ex.custom ? Math.max(ex.step, stepOverride) : ex.step;
   const sets = pos?.deload ? Math.max(1, Math.round(pe.sets * 0.6)) : pe.sets;
-  const hist = historyFor(ex.id, sessions);
-  if (!hist.length) {
+  const measure = measureOf(ex);
+  const unit = measure === 'sec' ? 's' : measure === 'm' ? 'm' : 'powt.';
+  const all = historyFor(ex.id, sessions);
+  if (!all.length) {
     return {
       kg: pe.kg, reps: pe.repMax, sets, rir, kind: 'start',
-      reason: ex.bodyweight
-        ? `Pierwszy raz: zrób ${pe.repMin}–${pe.repMax} powt., zostaw ${rir} w zapasie.`
-        : `Pierwszy raz: dobierz ciężar, z którym zrobisz ${pe.repMax} powt. i zostanie Ci ${rir} w zapasie.`,
+      reason: own
+        ? `Pierwszy raz: zrób ${pe.repMin === pe.repMax ? pe.repMin : `${pe.repMin}–${pe.repMax}`} ${unit}, zostaw ${rir} w zapasie.${ex.bodyweight ? '' : ' Gdy jest za łatwo, dodaj obciążenie.'}`
+        : `Pierwszy raz: dobierz ciężar, z którym zrobisz ${pe.repMax} ${unit} i zostanie Ci ${rir} w zapasie.`,
     };
   }
+  // Odciążenie jest celowo lżejsze, więc nie może być punktem wyjścia do dalszego progresu
+  // (chyba że mimo wszystko poszło ciężej niż w ostatnim zwykłym treningu).
+  const topKg = (h: (typeof all)[0]) => topSet(workSets(h.en)).kg;
+  const work = all.filter((h) => !h.s.deload);
+  let hist = work.length ? all.filter((h) => !h.s.deload || topKg(h) > topKg(work[0])) : all;
+  // To samo ćwiczenie bywa w tygodniu dwa razy w różnych zakresach (np. siła i objętość): każdy zakres ma wtedy własną progresję.
+  const same = hist.filter(({ en: { plan: w } }) => !w || (w.repMin === pe.repMin && w.repMax === pe.repMax));
+  if (same.length && hist[0].s.startedAt - same[0].s.startedAt < 14 * 86400e3) hist = same;
   const last = workSets(hist[0].en);
   const top = topSet(last);
   const atTop = last.filter((s) => s.kg >= top.kg);
-  const allHitMax = atTop.length >= Math.min(pe.sets, last.length) && atTop.every((s) => s.reps >= pe.repMax && (s.rir == null || s.rir >= Math.max(0, pe.rir - 1)));
+  const was = hist[0].en.plan;
+
+  if (pos?.deload) {
+    return { kg: ex.bodyweight ? top.kg : roundTo(top.kg * 0.9, step) || top.kg, reps: pe.repMin, sets, rir: Math.max(rir, 3), kind: 'deload', reason: 'Tydzień odciążenia: mniej serii, ~90% ciężaru, lekki wysiłek. Regeneracja = przyszły progres.' };
+  }
+
+  // Inny zakres powtórzeń niż ostatnio (np. nowy blok): ciężar przeliczamy z szacowanego 1RM,
+  // zamiast zaczynać nowy zakres prawie tym samym ciężarem.
+  if (was && (was.repMin !== pe.repMin || was.repMax !== pe.repMax) && !own && step > 0 && measure === 'reps' && top.kg > 0) {
+    const best = Math.max(...last.map((s) => e1rm(s.kg, s.reps, s.rir ?? was.rir)));
+    const reps = Math.round((pe.repMin + pe.repMax) / 2);
+    const raw = Math.min(top.kg * 1.2, Math.max(top.kg * 0.8, best / (1 + (reps + rir) / 30)));
+    const kg = Math.max(step, Math.floor(raw / step + 1e-6) * step);
+    return { kg, reps, sets, rir, kind: kg > top.kg ? 'up' : 'hold', reason: `Nowy zakres: ${pe.repMin === pe.repMax ? pe.repMin : `${pe.repMin}–${pe.repMax}`} powt. Ciężar przeliczony z ostatniego wyniku (${kgTxt(top.kg)} kg × ${top.reps}).` };
+  }
+
+  const minReps = Math.min(...atTop.map((s) => s.reps));
+  const planned = Math.min(pe.sets, was?.sets ?? pe.sets);
+  const allHitMax = atTop.length >= planned && atTop.every((s) => s.reps >= pe.repMax && (s.rir == null || s.rir >= Math.max(0, pe.rir - 1)));
   const below = last.filter((s) => s.reps < pe.repMin).length;
   const avgReps = Math.round(atTop.reduce((a, s) => a + s.reps, 0) / atTop.length);
 
-  if (pos?.deload) {
-    return { kg: ex.bodyweight ? top.kg : roundTo(top.kg * 0.9, step), reps: pe.repMin, sets, rir: Math.max(rir, 3), kind: 'deload', reason: 'Tydzień odciążenia: mniej serii, ~90% ciężaru, lekki wysiłek. Regeneracja = przyszły progres.' };
-  }
   if (allHitMax) {
     if (ex.bodyweight || step === 0) {
-      return { kg: top.kg || undefined, reps: pe.repMax + 1, sets, rir, kind: 'up', reason: `Górny zakres osiągnięty – spróbuj ${pe.repMax + 1} powt. lub dodaj obciążenie.` };
+      if (top.kg > 0 && measure === 'reps') return { kg: top.kg + 2.5, reps: pe.repMin, sets, rir, kind: 'up', reason: `Wszystkie serie na ${pe.repMax} powt. → +2,5 kg obciążenia, wracasz do ${pe.repMin} powt.` };
+      const target = minReps + (measure === 'reps' ? 1 : 5);
+      return { kg: top.kg || undefined, reps: target, sets, rir, kind: 'up', reason: `Górny zakres osiągnięty. Spróbuj ${target} ${unit} albo dodaj obciążenie.` };
     }
-    return { kg: roundTo(top.kg + step, step), reps: pe.repMin, sets, rir, kind: 'up', reason: `Wszystkie serie na ${pe.repMax} powt. → +${step} kg, wracasz do ${pe.repMin} powt.` };
+    const next = roundTo(top.kg + step, step);
+    // Przy lekkich hantlach jeden krok to często +20–30%. Gdy nie da się nim zrobić nawet dolnej granicy zakresu,
+    // najpierw dokładamy powtórzenia ponad zakres (najwyżej 10, potem i tak czas na większy ciężar).
+    const maxAtNext = 30 * (e1rm(top.kg, minReps, pe.rir) / next - 1);
+    if (measure === 'reps' && !own && top.kg > 0 && maxAtNext < pe.repMin && minReps < pe.repMax + 10) {
+      return { kg: top.kg, reps: minReps + 1, sets, rir, kind: 'reps', reason: `Następny ciężar to skok o ${Math.round((next / top.kg - 1) * 100)}%. Najpierw dołóż powtórzenia (cel: ${minReps + 1}).` };
+    }
+    return { kg: next, reps: pe.repMin, sets, rir, kind: 'up', reason: `Wszystkie serie na ${pe.repMax} ${unit} → +${kgTxt(step)} kg${own && !top.kg ? ' obciążenia' : ''}, wracasz do ${pe.repMin} ${unit}` };
   }
   if (below >= Math.ceil(last.length / 2)) {
     const prev = hist[1] ? workSets(hist[1].en) : [];
-    const prevBelow = prev.filter((s) => s.reps < pe.repMin).length >= Math.ceil(Math.max(1, prev.length) / 2);
-    if (prevBelow && !ex.bodyweight) {
-      return { kg: roundTo(top.kg * 0.9, step), reps: pe.repMax, sets, rir, kind: 'reset', reason: 'Dwa treningi poniżej zakresu – zejdź o ~10% i zbuduj progres ponownie.' };
+    const prevBelow = prev.length > 0 && prev.filter((s) => s.reps < pe.repMin).length >= Math.ceil(prev.length / 2);
+    if (prevBelow && !ex.bodyweight && top.kg > step) {
+      const kg = Math.min(roundTo(top.kg * 0.9, step), top.kg - step);
+      return { kg: +kg.toFixed(2), reps: pe.repMax, sets, rir, kind: 'reset', reason: 'Dwa treningi poniżej zakresu: zejdź o ok. 10% i zbuduj progres ponownie.' };
     }
-    return { kg: top.kg || undefined, reps: pe.repMin, sets, rir, kind: 'hold', reason: `Ostatnio poniżej ${pe.repMin} powt. – zostań przy ${top.kg} kg i celuj w dolny zakres.` };
+    return { kg: top.kg || undefined, reps: pe.repMin, sets, rir, kind: 'hold', reason: top.kg > 0 ? `Ostatnio poniżej ${pe.repMin} ${unit} Zostań przy ${kgTxt(top.kg)} kg i celuj w dolny zakres.` : `Ostatnio poniżej ${pe.repMin} ${unit} Celuj w dolny zakres.` };
   }
-  const target = Math.min(pe.repMax, Math.max(pe.repMin, avgReps + 1));
-  return { kg: top.kg || undefined, reps: target, sets, rir, kind: 'reps', reason: `Ten sam ciężar, dobij powtórzenia (cel: ${target}). Przy ${pe.repMax} we wszystkich seriach – podnosisz ciężar.` };
+  const target = Math.min(pe.repMax, Math.max(pe.repMin, avgReps + (measure === 'reps' ? 1 : 5)));
+  return { kg: top.kg || undefined, reps: target, sets, rir, kind: 'reps', reason: !top.kg ? `Dobij powtórzenia (cel: ${target} ${unit}).`.replace('powtórzenia', measure === 'sec' ? 'czas' : measure === 'm' ? 'dystans' : 'powtórzenia') : `Ten sam ciężar, dobij powtórzenia (cel: ${target}). Przy ${pe.repMax} we wszystkich seriach podnosisz ciężar.` };
 }
 
 /* ───────── rekordy ───────── */
-export interface PR { exId: string; type: 'e1rm' | 'kg'; value: number; prev: number }
+type Lift = Pick<SetLog, 'kg' | 'reps'>;
+/** `kg` – największy ciężar w historii, `set` – najlepsza seria (więcej powtórzeń, sekund lub metrów niż kiedykolwiek przy takim wysiłku). */
+export interface PR { exId: string; type: 'kg' | 'set'; value: number; prev: number; set: Lift; was: Lift }
 
 export function findPRs(session: Session, sessions: Session[]): PR[] {
   const out: PR[] = [];
@@ -172,15 +223,23 @@ export function findPRs(session: Session, sessions: Session[]): PR[] {
     if (!ws.length) continue;
     const hist = historyFor(en.exId, sessions.filter((s) => s.id !== session.id), session.startedAt);
     if (!hist.length) continue;
-    const prevE = Math.max(...hist.map((h) => bestE1rm(h.en)));
-    const prevKg = Math.max(...hist.flatMap((h) => workSets(h.en).map((s) => s.kg)));
-    const curE = bestE1rm(en);
+    const old = hist.flatMap((h) => workSets(h.en));
+    const prevKg = Math.max(...old.map((s) => s.kg));
     const curKg = Math.max(...ws.map((s) => s.kg));
-    if (curKg > prevKg && curKg > 0) out.push({ exId: en.exId, type: 'kg', value: curKg, prev: prevKg });
-    else if (curE > prevE * 1.005 && curE > 0) out.push({ exId: en.exId, type: 'e1rm', value: curE, prev: prevE });
+    if (curKg > prevKg && curKg > 0) { out.push({ exId: en.exId, type: 'kg', value: curKg, prev: prevKg, set: topSet(ws), was: topSet(old) }); continue; }
+    // Serie porównujemy po tym, co naprawdę podniesiono, bez doliczania zapasu (RIR): to ocena „na oko”, często domyślna z planu.
+    // Czas, dystans i masa ciała: liczy się najdłuższa seria z co najmniej takim obciążeniem.
+    const by1rm = has1rm(en) && curKg > 0;
+    const score = (s: Lift) => (by1rm ? e1rm(s.kg, s.reps) : s.kg >= curKg ? s.reps : 0);
+    const best = (l: SetLog[]) => l.reduce((a, b) => (score(b) > score(a) ? b : a));
+    const set = best(ws), was = best(old);
+    if (score(was) > 0 && score(set) > score(was) * 1.005) out.push({ exId: en.exId, type: 'set', value: score(set), prev: score(was), set, was });
   }
   return out;
 }
+
+/** Wynik ćwiczenia do porównań: szacowany 1RM, a gdzie go nie ma – najlepsza seria (powtórzenia, sekundy, metry). */
+export const bestScore = (en: EntryLog) => bestE1rm(en) || Math.max(0, ...workSets(en).map((s) => s.reps));
 
 /** Rekomendowana tygodniowa liczba trudnych serii na partię (zakres z badań nad hipertrofią). */
 export const WEEKLY_SETS = { min: 10, max: 20 };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { e1rm, programPosition, suggest, nextWorkoutIndex, findPRs } from '../calc';
+import { bestE1rm, bestScore, e1rm, entryVolume, markDeload, programPosition, suggest, nextWorkoutIndex, findPRs } from '../calc';
 import { getExercise } from '../../data/exercises';
 import { PLANS } from '../../data/plans';
 import type { PlannedExercise, Program, Session } from '../../types';
@@ -63,11 +63,97 @@ describe('podwójna progresja', () => {
   });
 });
 
+describe('podwójna progresja: przypadki brzegowe', () => {
+  const bench = getExercise('bench');
+  const withPlan = (s: Session, plan: Partial<PlannedExercise>, more: Partial<Session> = {}): Session => ({
+    ...s, ...more, entries: s.entries.map((e) => ({ ...e, plan: { sets: 3, repMin: 6, repMax: 8, rir: 2, restSec: 120, ...plan } })),
+  });
+  const hard = withPlan(sess('2026-11-16', 'bench', [[60, 8, 2], [60, 8, 2], [60, 8, 2]]), {});
+  const light = withPlan(sess('2026-11-23', 'bench', [[55, 6, 4], [55, 6, 4]]), { sets: 2, rir: 4 }, { deload: true });
+
+  it('po tygodniu odciążenia wraca do ciężaru sprzed niego i idzie dalej', () => {
+    const s = suggest(pe, bench, [hard, light]);
+    expect(s).toMatchObject({ kind: 'up', kg: 62.5, reps: 6 });
+  });
+  it('starsze treningi bez znacznika odciążenia rozpoznaje po dacie w programie', () => {
+    const p = prog('2026-11-02'); const old = { ...light, deload: undefined };
+    expect(markDeload([hard, old], p).map((x) => !!x.deload)).toEqual([false, true]);
+  });
+  it('gdy odciążenie poszło ciężej niż zwykły trening, liczy się ono', () => {
+    const heavy = { ...light, entries: [{ ...light.entries[0], sets: [{ kg: 65, reps: 6, rir: 2, done: true }] }] };
+    expect(suggest(pe, bench, [hard, heavy]).kg).toBe(65);
+  });
+  it('przy zmianie zakresu powtórzeń przelicza ciężar z szacowanego 1RM', () => {
+    const lower = suggest({ ...pe, repMin: 10, repMax: 12 }, bench, [hard]);
+    expect(lower.kg).toBeLessThan(60); expect(lower.kg).toBeGreaterThanOrEqual(48); expect(lower.reps).toBe(11);
+    const higher = suggest({ ...pe, repMin: 3, repMax: 5 }, bench, [hard]);
+    expect(higher.kg).toBeGreaterThan(60); expect(higher.kg! % 2.5).toBe(0);
+  });
+  it('ćwiczenie robione w tygodniu w dwóch zakresach ma dla każdego osobną progresję', () => {
+    const strong = withPlan(sess('2026-11-16', 'bench', [[80, 6, 2], [80, 6, 2], [80, 6, 2]]), { repMin: 4, repMax: 6 });
+    const volume = withPlan(sess('2026-11-19', 'bench', [[65, 9, 2], [65, 9, 2], [65, 8, 2]]), { repMin: 8, repMax: 12 });
+    expect(suggest({ ...pe, repMin: 4, repMax: 6 }, bench, [strong, volume])).toMatchObject({ kind: 'up', kg: 82.5, reps: 4 });
+    expect(suggest({ ...pe, repMin: 8, repMax: 12 }, bench, [strong, volume])).toMatchObject({ kind: 'reps', kg: 65, reps: 10 });
+  });
+  it('gdy krok ciężaru jest za duży, najpierw dokłada powtórzenia', () => {
+    const lat = getExercise('lateral'); const plan: PlannedExercise = { ...pe, exId: 'lateral', repMin: 12, repMax: 15 };
+    const at = (kg: number, reps: number) => suggest(plan, lat, [sess('2026-11-02', 'lateral', [[kg, reps, 2], [kg, reps, 2], [kg, reps, 2]])]);
+    expect(at(4, 15)).toMatchObject({ kind: 'reps', kg: 4, reps: 16 });
+    expect(at(4, 21)).toMatchObject({ kind: 'up', kg: 5, reps: 12 });
+    expect(at(1, 25)).toMatchObject({ kind: 'up', kg: 2, reps: 12 });
+    expect(at(14, 15)).toMatchObject({ kind: 'up', kg: 15, reps: 12 });
+  });
+  it('jedna z trzech zaplanowanych serii to za mało, żeby podnieść ciężar', () => {
+    const one = withPlan(sess('2026-11-02', 'bench', [[60, 8, 2]]), {});
+    expect(suggest(pe, bench, [one]).kind).toBe('reps');
+  });
+  it('podciąganie z obciążeniem rośnie co krok, bo wpisane kg to tylko dodatek do masy ciała', () => {
+    const pull = getExercise('pullup'); const plan: PlannedExercise = { ...pe, exId: 'pullup' };
+    const at = (kg: number) => suggest(plan, pull, [sess('2026-11-02', 'pullup', [[kg, 8, 2], [kg, 8, 2], [kg, 8, 2]])]);
+    expect(at(0)).toMatchObject({ kind: 'up', kg: 2.5 }); expect(at(2.5)).toMatchObject({ kind: 'up', kg: 5 });
+  });
+  it('deska: cel rośnie w sekundach', () => {
+    const plank = getExercise('plank'); const plan: PlannedExercise = { ...pe, exId: 'plank', repMin: 30, repMax: 45 };
+    expect(suggest(plan, plank, [sess('2026-11-02', 'plank', [[0, 35], [0, 35], [0, 35]])])).toMatchObject({ reps: 40 });
+    expect(suggest(plan, plank, [sess('2026-11-02', 'plank', [[0, 45], [0, 45], [0, 45]])])).toMatchObject({ kind: 'up', reps: 50 });
+  });
+  it('nigdy nie proponuje ujemnego ani zerowego ciężaru w miejsce zapisanego', () => {
+    for (const ex of ['bench', 'lateral', 'leg_press', 'farmer', 'dips']) for (const kg of [1, 1.25, 2, 2.5, 5, 20]) for (const reps of [1, 5, 8, 12, 30]) {
+      const h = [1, 2].map((d) => sess(`2026-11-0${d}`, ex, [[kg, reps], [kg, reps], [kg, reps]], 'A', d));
+      for (const pos of [undefined, { deload: true, targetRirShift: 2 }]) {
+        const s = suggest({ ...pe, exId: ex }, getExercise(ex), h, pos);
+        expect(s.kg, `${ex} ${kg}×${reps}`).toBeGreaterThan(0); expect(s.reps).toBeGreaterThan(0); expect(s.reason).not.toMatch(/NaN|undefined|Infinity/);
+      }
+    }
+  });
+});
+
+describe('objętość i 1RM', () => {
+  it('sekundy, metry i masa ciała nie udają kilogramów', () => {
+    const plank = sess('2026-11-02', 'plank', [[10, 60]]).entries[0]; const farmer = sess('2026-11-02', 'farmer', [[30, 40]]).entries[0]; const dips = sess('2026-11-02', 'dips', [[10, 8]]).entries[0];
+    expect([entryVolume(plank), entryVolume(farmer)]).toEqual([0, 0]);
+    expect([bestE1rm(plank), bestE1rm(farmer), bestE1rm(dips)]).toEqual([0, 0, 0]);
+    expect([bestScore(plank), bestScore(dips)]).toEqual([60, 8]);
+  });
+});
+
 describe('rekordy', () => {
   it('wykrywa nowy maks. ciężar', () => {
     const a = sess('2026-11-02', 'bench', [[60, 8]]);
     const b = sess('2026-11-04', 'bench', [[65, 5]]);
     expect(findPRs(b, [a, b])[0]).toMatchObject({ type: 'kg', value: 65, prev: 60 });
+  });
+  it('sam wyższy zapas (RIR) przy tym samym wyniku nie jest rekordem', () => {
+    const a = sess('2026-11-02', 'bench', [[60, 8, 1]]); const b = sess('2026-11-04', 'bench', [[60, 8, 3]]);
+    expect(findPRs(b, [a, b])).toEqual([]);
+    const c = sess('2026-11-06', 'bench', [[60, 10, 1]]);
+    expect(findPRs(c, [a, b, c])[0]).toMatchObject({ type: 'set', set: { kg: 60, reps: 10 }, was: { kg: 60, reps: 8 } });
+  });
+  it('deska i podciąganie: rekordem jest najlepsza seria', () => {
+    for (const ex of ['plank', 'pullup']) {
+      const a = sess('2026-11-02', ex, [[0, 8]]); const b = sess('2026-11-04', ex, [[0, 10]]);
+      expect(findPRs(b, [a, b])[0]).toMatchObject({ type: 'set', value: 10, prev: 8 });
+    }
   });
 });
 

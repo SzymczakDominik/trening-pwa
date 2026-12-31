@@ -5,6 +5,7 @@ import { todayStr } from '../lib/calc';
 import { supabase, type SyncState } from '../lib/sync';
 import { Icon, NumInput, Seg, TopBar, toast, kgFmt } from '../components/ui';
 import { clearWall, setLook, setWallFromFile, useLook, type ThemePref } from '../lib/appearance';
+import { LockTimerRow } from './Workout';
 import type { Session as AuthSession } from '@supabase/supabase-js';
 import type { AppData } from '../types';
 
@@ -31,7 +32,7 @@ export function MoreScreen({ sync }: { sync: SyncInfo }) {
         <Item icon="tool" t="Kalkulatory" d="1RM, BMI, FFMI, tkanka tłuszczowa, kalorie, białko, woda" onClick={() => push({ name: 'tools' })} />
         <Item icon="info" t="Jak działa progresja" d="RIR, podwójna progresja, bloki i odciążenie" onClick={() => push({ name: 'method' })} />
         <Item icon="dumbbell" t="Biblioteka planów" d="Zmień lub podejrzyj plany" onClick={() => push({ name: 'library' })} />
-        <Item icon="edit" t="Ustawienia" d="Profil, dźwięki, kopia zapasowa" onClick={() => push({ name: 'settings' })} />
+        <Item icon="edit" t="Ustawienia" d="Profil, timer przerw, dźwięki, kopia zapasowa" onClick={() => push({ name: 'settings' })} />
         <Item icon="share" t="Zainstaluj na iPhonie" d="Ikona na ekranie początkowym" onClick={() => push({ name: 'install' })} />
       </div>
       <AppearanceCard />
@@ -103,12 +104,22 @@ export function Account({ sync }: { sync: SyncInfo }) {
   );
 }
 
+function Toggle({ t, d, on, onClick }: { t: string; d: string; on: boolean; onClick: () => void }) {
+  return (
+    <button className="between" style={{ width: '100%', gap: 12 }} aria-pressed={on} onClick={onClick}>
+      <div style={{ textAlign: 'left' }}><div className="bold">{t}</div><div className="xs muted">{d}</div></div>
+      <span className={`chip ${on ? 'on' : ''}`}>{on ? 'wł.' : 'wył.'}</span>
+    </button>
+  );
+}
+
 export function Settings() {
   const { pop } = useNav();
   const data = useStore((s) => s.data);
   const setProfile = useStore((s) => s.setProfile);
   const replace = useStore((s) => s.replaceData);
   const pr = data.profile;
+  const awake = pr.keepAwake ?? !pr.lockTimer;
   const exportJson = () => {
     const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `forma-kopia-${new Date().toISOString().slice(0, 10)}.json`; a.click();
@@ -128,10 +139,12 @@ export function Settings() {
           <label className="field"><span>Wzrost cm</span><NumInput className="input" decimal={false} value={pr.height} onChange={(v) => setProfile({ height: v || undefined })} /></label>
         </div>
       </div>
-      <button className="card between mt12" style={{ width: '100%' }} onClick={() => setProfile({ sound: !pr.sound })}>
-        <div style={{ textAlign: 'left' }}><div className="bold">Dźwięk timera</div><div className="xs muted">Sygnał 3‑2‑1 i koniec przerwy (iPhone: wyłącz tryb cichy)</div></div>
-        <span className={`chip ${pr.sound ? 'on' : ''}`}>{pr.sound ? 'wł.' : 'wył.'}</span>
-      </button>
+      <div className="card mt12 stack">
+        <div className="bold">Trening i przerwy</div>
+        <Toggle t="Dźwięk timera" d="Sygnał 3‑2‑1 i koniec przerwy (iPhone: wyłącz tryb cichy)" on={pr.sound} onClick={() => setProfile({ sound: !pr.sound })} />
+        <LockTimerRow settings />
+        <Toggle t="Nie wygaszaj ekranu" d="Ekran świeci przez cały trening. Wyłącz, jeśli telefon ma gasnąć sam." on={awake} onClick={() => setProfile({ keepAwake: !awake })} />
+      </div>
       <div className="card mt12 stack">
         <div className="bold">Kopia zapasowa</div>
         <button className="btn block" onClick={exportJson}><Icon name="share" size={18} /> Eksportuj dane (JSON)</button>
@@ -150,12 +163,13 @@ export function Method() {
       <TopBar title="Jak działa progresja" onBack={pop} />
       <div className="stack">
         <S t="RIR – zapas powtórzeń">Po każdej serii oceniasz, ile powtórzeń dałbyś radę jeszcze zrobić z dobrą techniką. RIR 2 = mogłem jeszcze 2. Trening z zapasem 1–3 daje prawie ten sam efekt co trening do upadku, przy dużo mniejszym zmęczeniu. RIR wpływa też na szacowany 1RM.</S>
-        <S t="Podwójna progresja">Każde ćwiczenie ma zakres, np. 8–12. Trzymasz ten sam ciężar i dokładasz powtórzenia. Gdy we wszystkich seriach zrobisz górną granicę z zakładanym zapasem, aplikacja podpowie większy ciężar (+2,5 kg na bojach, +1–2 kg na izolacjach) i wracasz do dolnej granicy zakresu.</S>
+        <S t="Podwójna progresja">Każde ćwiczenie ma zakres, np. 8–12. Trzymasz ten sam ciężar i dokładasz powtórzenia. Gdy we wszystkich seriach zrobisz górną granicę z zakładanym zapasem, aplikacja podpowie większy ciężar (+2,5 kg na bojach, +1–2 kg na izolacjach) i wracasz do dolnej granicy zakresu. Gdy najmniejszy krok ciężaru jest za duży, jak przy lekkich hantlach, najpierw dokładasz powtórzenia ponad zakres.</S>
+        <S t="Zmiana zakresu powtórzeń">Gdy nowy blok zmienia zakres, np. z 8–12 na 5–8, aplikacja przelicza ciężar z ostatniego wyniku, żeby nie zaczynać za lekko. Jeśli robisz to samo ćwiczenie dwa razy w tygodniu w różnych zakresach, każdy zakres ma własną progresję.</S>
         <S t="Zabezpieczenie przed stagnacją">Jeśli dwa treningi z rzędu kończysz poniżej zakresu, aplikacja zaproponuje zejście ~10% i odbudowę. Lepiej cofnąć się o krok niż utknąć na tygodnie.</S>
         <S t="Bloki i falowanie wysiłku">Plan składa się z 4‑tygodniowych bloków. Tydzień 1: RIR +1 (wejście), tydzień 2: RIR jak w planie, tydzień 3: RIR −1 (najmocniej), tydzień 4: odciążenie. Kalendarz sam przełącza bloki w poniedziałek po zakończeniu poprzedniego, a blok 2 wprowadza trudniejsze warianty i niższe zakresy.</S>
-        <S t="Odciążenie (deload)">Raz na blok: ~60% serii i ~90% ciężaru, zapas 3–4. Zmęczenie spada, a forma rośnie. Możesz je wyłączyć w ustawieniach planu.</S>
-        <S t="Objętość tygodniowa">Zakładka Postępy pokazuje trudne serie na każdą partię. Dla wzrostu mięśni celuj w ok. 10–20 serii tygodniowo na partię. Mniej = rezerwa do wzrostu, dużo więcej = ryzyko przemęczenia.</S>
-        <S t="Szacowany 1RM i rekordy">Z każdej serii liczymy e1RM = ciężar × (1 + (powt. + RIR)/30). Dzięki temu widzisz progres siły, nawet gdy nie robisz maksów. Rekordy (ciężar i e1RM) wykrywane są automatycznie.</S>
+        <S t="Odciążenie (deload)">Raz na blok: ~60% serii i ~90% ciężaru, zapas 3–4. Odpoczywają stawy i głowa, a siły przez tydzień nie tracisz. Potem wracasz do ciężaru sprzed odciążenia. Możesz je wyłączyć w ustawieniach planu.</S>
+        <S t="Objętość tygodniowa">Zakładka Postępy pokazuje trudne serie na każdą partię, a mięśnie pomocnicze liczy za pół serii. Dla wzrostu mięśni celuj w ok. 10–20 serii tygodniowo na partię. Mniej też działa, zwłaszcza na początku, i zostawia rezerwę na później. Dużo więcej = ryzyko przemęczenia.</S>
+        <S t="Szacowany 1RM i rekordy">Z każdej serii liczymy e1RM = ciężar × (1 + (powt. + RIR)/30). Dzięki temu widzisz progres siły, nawet gdy nie robisz maksów. To szacunek: najdokładniejszy w seriach do ok. 10 powtórzeń. Rekord to największy ciężar albo najlepsza seria w historii i liczą się w nim tylko zrobione powtórzenia, bez doliczania zapasu.</S>
       </div>
     </div>
   );

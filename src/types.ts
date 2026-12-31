@@ -98,6 +98,8 @@ export interface EntryLog {
   restSec: number;
   superset?: string;
   sets: SetLog[];
+  /** podpowiedź policzona przy starcie treningu (nie trafia do historii) */
+  hint?: { kind: string; text: string };
 }
 
 export interface Session {
@@ -108,6 +110,8 @@ export interface Session {
   workoutName: string;
   blockIndex?: number;
   week?: number;
+  /** trening z tygodnia odciążenia – celowo lżejszy, więc nie jest punktem odniesienia dla progresji */
+  deload?: boolean;
   startedAt: number;
   finishedAt?: number;
   entries: EntryLog[];
@@ -136,6 +140,10 @@ export interface Profile {
   goal: Goal;
   unitStepKg: number;
   sound: boolean;
+  /** odliczanie przerwy na ekranie blokady (odtwarzacz audio) */
+  lockTimer?: boolean;
+  /** nie wygaszaj ekranu w trakcie treningu (domyślnie włączone) */
+  keepAwake?: boolean;
 }
 
 /** Wartości odżywcze na 100 g (lub 100 ml). */
