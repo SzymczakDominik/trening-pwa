@@ -80,6 +80,10 @@ interface State {
   setRest(patch: Partial<RestTimer>): void;
   adjustRest(deltaSec: number): void;
   clearRest(): void;
+  /** konto, z którym ta aplikacja już się połączyła */
+  account?: string;
+  /** scala dane z telefonu z danymi konta; zwraca wynik do wysłania */
+  mergeRemote(userId: string, remote: AppData | null): AppData;
   replaceData(d: AppData): void;
   setOnboarded(v: boolean): void;
 }
@@ -93,7 +97,7 @@ export const useStore = create<State>()(
       data: emptyData(),
       onboarded: false,
       setOnboarded: (v) => set({ onboarded: v }),
-      setProfile: (p) => set((s) => { const d = clone(s.data); d.profile = { ...d.profile, ...p }; touch(d); return { data: d }; }),
+      setProfile: (p) => set((s) => { const d = clone(s.data); d.profile = { ...d.profile, ...p }; touch(d); d.profileAt = d.updatedAt; return { data: d }; }),
 
       startProgram: (t, days, startDate) => set((s) => {
         const d = clone(s.data);
@@ -114,7 +118,7 @@ export const useStore = create<State>()(
       updateWorkout: (bi, wid, fn) => get().updateProgram((p) => {
         const w = p.blocks[bi]?.workouts.find((x) => x.id === wid); if (w) fn(w);
       }),
-      removeProgram: () => set((s) => { const d = clone(s.data); d.program = undefined; touch(d); return { data: d }; }),
+      removeProgram: () => set((s) => { const d = clone(s.data); d.program = undefined; touch(d); d.programRemovedAt = d.updatedAt; return { data: d }; }),
 
       startSession: (w, blockIndex) => {
         const { data } = get();
@@ -217,6 +221,13 @@ export const useStore = create<State>()(
       setRest: (patch) => set((s) => (s.rest ? { rest: { ...s.rest, ...patch } } : {})),
       adjustRest: (delta) => set((s) => { const f = { rest: s.rest }; adjustRest(f, delta, Date.now()); return { rest: f.rest }; }),
       clearRest: () => set({ rest: undefined }),
+      mergeRemote: (userId, remote) => {
+        const { data, account } = get();
+        // świeżo dodana aplikacja: konto zna plan i profil lepiej niż odpowiedzi udzielone przed chwilą na ekranie powitalnym
+        const fresh = account !== userId && !liveSessions(data).length;
+        const d = remote ? mergeData(data, remote, fresh && remote.updatedAt > 0) : data;
+        setCustomExercises(d.customExercises ?? []); set({ data: d, account: userId }); return d;
+      },
       replaceData: (d) => { setCustomExercises(d.customExercises ?? []); set({ data: d }); },
     }),
     {
@@ -227,22 +238,29 @@ export const useStore = create<State>()(
   ),
 );
 
-/** Scalanie danych lokalnych i z chmury – nowszy rekord wygrywa (po updatedAt). */
-export function mergeData(a: AppData, b: AppData): AppData {
+/** Scalanie danych lokalnych (a) i z chmury (b) – nowszy rekord wygrywa (po updatedAt). `trustB`: plan i profil bierzemy z b. */
+export function mergeData(a: AppData, b: AppData, trustB = false): AppData {
   const byId = <T extends { id: string; updatedAt: number }>(x: T[], y: T[]) => {
     const m = new Map<string, T>();
     for (const it of [...x, ...y]) { const cur = m.get(it.id); if (!cur || it.updatedAt > cur.updatedAt) m.set(it.id, it); }
     return [...m.values()];
   };
   const newer = a.updatedAt >= b.updatedAt ? a : b;
-  const pa = a.program, pb = b.program;
-  const program = !pa ? (newer === b ? pb : undefined) : !pb ? (newer === a ? pa : undefined) : pa.updatedAt >= pb.updatedAt ? pa : pb;
+  // plan znika tylko wtedy, gdy użytkownik go zakończył; sam brak planu po nowszej stronie go nie kasuje
+  const programRemovedAt = Math.max(a.programRemovedAt ?? 0, b.programRemovedAt ?? 0);
+  const alive = (p?: Program) => (p && p.updatedAt >= programRemovedAt ? p : undefined);
+  const pa = alive(a.program), pb = alive(b.program);
+  const program = pa && pb && !trustB ? (pa.updatedAt >= pb.updatedAt ? pa : pb) : pb ?? pa;
+  const pt = (a.profileAt ?? 0) - (b.profileAt ?? 0);
+  const prof = trustB ? b : pt === 0 ? newer : pt > 0 ? a : b;
   const ce = new Map<string, Exercise>();
   for (const e of [...(a.customExercises ?? []), ...(b.customExercises ?? [])]) ce.set(e.id, e);
   return {
     version: 1,
-    profile: newer.profile,
+    profile: prof.profile,
+    profileAt: prof.profileAt,
     program,
+    programRemovedAt: programRemovedAt || undefined,
     sessions: byId(a.sessions, b.sessions),
     body: byId(a.body, b.body),
     customExercises: [...ce.values()],

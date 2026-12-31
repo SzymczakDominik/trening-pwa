@@ -216,7 +216,11 @@ export interface FoodData {
 export interface AppData {
   version: 1;
   profile: Profile;
+  /** kiedy użytkownik ostatnio zmienił profil */
+  profileAt?: number;
   program?: Program;
+  /** kiedy użytkownik sam zakończył plan (sam brak planu nic nie znaczy: urządzenie mogło go jeszcze nie pobrać) */
+  programRemovedAt?: number;
   sessions: Session[];
   body: BodyLog[];
   customExercises: Exercise[];

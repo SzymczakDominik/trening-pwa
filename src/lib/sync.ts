@@ -1,7 +1,7 @@
 import { createClient, type Session as AuthSession, type SupabaseClient } from '@supabase/supabase-js';
 import { useEffect, useRef, useState } from 'react';
 import type { AppData } from '../types';
-import { mergeData, useStore } from './store';
+import { useStore } from './store';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -46,10 +46,7 @@ export function useAuthSync() {
     setState('syncing');
     try {
       const remote = await pull(userId);
-      const local = useStore.getState().data;
-      const merged = remote ? mergeData(local, remote) : local;
-      if (remote) useStore.getState().replaceData(merged);
-      await push(userId, merged);
+      await push(userId, useStore.getState().mergeRemote(userId, remote));
       ready.current = true;
       setState('ok'); setLastSync(Date.now());
     } catch (e) {
