@@ -228,8 +228,7 @@ label.field.left > span { text-align: left; }
 .timerbtn { flex-direction: column; gap: 1px; padding: 0 14px; font-size: 12px !important; line-height: 1.2; background: var(--surface2); }
 .reststrip { display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 10px; border-radius: 18px; background: var(--surface2); border: 1px solid var(--line2); }
 .reststrip.end { border-color: var(--accent); }
-.donecard, .lockrow { width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 10px 12px; text-align: left; }
-.lockrow { display: flex; align-items: center; gap: 12px; }
+.donecard { width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 10px 12px; text-align: left; }
 .restwrap { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding-top: 6px; }
 .bigtime { font-family: var(--display); font-size: 60px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1; }
 .nextcard { width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 12px; display: flex; align-items: center; gap: 14px; text-align: left; }

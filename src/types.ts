@@ -140,8 +140,8 @@ export interface Profile {
   goal: Goal;
   unitStepKg: number;
   sound: boolean;
-  /** odliczanie przerwy na ekranie blokady (odtwarzacz audio) */
-  lockTimer?: boolean;
+  /** odliczanie przerwy w odtwarzaczu na ekranie blokady; zatrzymuje muzykę z innych aplikacji, więc jest domyślnie wyłączone */
+  lockPlayer?: boolean;
   /** nie wygaszaj ekranu w trakcie treningu (domyślnie włączone) */
   keepAwake?: boolean;
 }

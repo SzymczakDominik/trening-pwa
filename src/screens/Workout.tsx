@@ -90,7 +90,7 @@ export function Workout() {
   const [ending, setEnding] = useState(false);
   const pressed = useRef(0);
   const zeroOk = useRef('');
-  useWakeLock(!!active && (data.profile.keepAwake ?? !data.profile.lockTimer));
+  useWakeLock(!!active && (data.profile.keepAwake ?? !data.profile.lockPlayer));
 
   if (!active) {
     return <div className="screen"><div className="empty">Brak aktywnego treningu.</div><button className="btn block" onClick={pop}>Wróć</button></div>;
@@ -452,27 +452,7 @@ function RestScreen({ f, onEdit, onUndo, onForm, onAdd }: { f: Flow; onEdit: (ui
           <Icon name="right" />
         </button>
       ) : <div className="small muted">Wszystkie serie zrobione.</div>}
-      <LockTimerRow />
     </div>
-  );
-}
-
-/** Przełącznik timera na ekranie blokady – pod ręką tam, gdzie jest potrzebny. */
-export function LockTimerRow({ settings = false }: { settings?: boolean }) {
-  const on = useStore((s) => !!s.data.profile.lockTimer);
-  const setProfile = useStore((s) => s.setProfile);
-  return (
-    <button className={settings ? 'between' : 'lockrow'} style={settings ? { width: '100%' } : undefined} aria-pressed={on} onClick={() => {
-      unlockAudio(); setProfile({ lockTimer: !on });
-      toast(on ? 'Timer na ekranie blokady wyłączony' : 'Włączone. W trakcie przerwy możesz zablokować telefon.');
-    }}>
-      {!settings && <Icon name="lock" size={18} />}
-      <div className="grow" style={{ textAlign: 'left' }}>
-        <div className={settings ? 'bold' : 'small bold'}>Timer na ekranie blokady</div>
-        <div className="xs muted">{on && !settings ? 'Zablokuj telefon: odliczanie i sygnał zostają.' : settings ? 'Po zablokowaniu telefonu przerwa odlicza się w okienku odtwarzacza i kończy sygnałem. Zatrzymuje muzykę z innych aplikacji.' : 'Odliczanie i sygnał także po zablokowaniu telefonu. Zatrzymuje muzykę z innych aplikacji.'}</div>
-      </div>
-      <span className={`chip ${on ? 'on' : ''}`}>{on ? 'wł.' : 'wył.'}</span>
-    </button>
   );
 }
 
