@@ -144,6 +144,8 @@ export interface Profile {
   lockPlayer?: boolean;
   /** nie wygaszaj ekranu w trakcie treningu (domyślnie włączone) */
   keepAwake?: boolean;
+  /** prawie czarny ekran z samym odliczaniem, gdy w przerwie nikt nie dotyka telefonu (domyślnie włączone) */
+  dimRest?: boolean;
 }
 
 /** Wartości odżywcze na 100 g (lub 100 ml). */

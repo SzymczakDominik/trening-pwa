@@ -10,7 +10,7 @@ Aplikacja do planowania treningów siłowych, logowania serii i śledzenia progr
 - **Bloki 4‑tygodniowe** – kalendarz automatycznie przełącza bloki; tydzień 1–3 falowanie zapasu (RIR +1 → −1), tydzień 4 odciążenie. Po ostatnim bloku start kolejnego cyklu.
 - **Edycja planu** – kolejność ćwiczeń, dodawanie/usuwanie/zamiana, serie, zakres powtórzeń, RIR, przerwa, ciężar startowy, superserie, duplikowanie treningów, własne ćwiczenia.
 - **Logowanie treningu** – kg / powtórzenia / RIR dla każdej serii, podpowiedź ciężaru z uzasadnieniem (podwójna progresja), historia „ostatnio”. W trakcie można poprawić lub cofnąć zrobioną serię, dołożyć serie, zmienić kolejność i zamienić ćwiczenie; miejsce w treningu i przerwa przetrwają zamknięcie aplikacji.
-- **Timer przerw** – startuje po odhaczeniu serii albo ręcznie w dowolnym momencie, odliczanie 3‑2‑1 z dźwiękiem, ±15 s, obsługa superserii. Sygnały grają razem z muzyką z innych aplikacji. Opcjonalnie działa na ekranie blokady (jako odtwarzacz audio, bo aplikacje webowe nie mają widżetów), ale wtedy zatrzymuje inną muzykę.
+- **Timer przerw** – startuje po odhaczeniu serii albo ręcznie w dowolnym momencie, odliczanie 3‑2‑1 z dźwiękiem, ±15 s, obsługa superserii. Sygnały grają razem z muzyką z innych aplikacji. Po 10 s bez dotykania ekran robi się prawie czarny i zostaje samo odliczanie, a na koniec przerwy sam się rozjaśnia. Opcjonalnie działa na ekranie blokady (jako odtwarzacz audio, bo aplikacje webowe nie mają widżetów), ale wtedy zatrzymuje inną muzykę.
 - **Kalendarz** – zrobione / zaplanowane / opuszczone dni, tygodnie odciążenia, start bloków, ręczne oznaczanie dnia. Dotknięcie zrobionego dnia otwiera jego podsumowanie: czas, serie, objętość, rekordy i porównanie z poprzednim razem.
 - **Statystyki** – szacowany 1RM (Epley + RIR), maks. ciężar, objętość, rekordy powtórzeń, wykresy 1/3/6 mies., tygodniowa objętość, trudne serie na partię mięśniową vs zakres 10–20.
 - **Ciało** – waga, % tłuszczu, talia, BMI/FFMI.
@@ -37,6 +37,7 @@ Konfiguracja Supabase w `.env.production` (`VITE_SUPABASE_URL`, `VITE_SUPABASE_A
 - `src/lib/flow.ts` – przebieg treningu jako czyste funkcje. To, co jest „teraz” i „następne”, wynika z odhaczonych serii i kolejności na liście, a nie z zapamiętanej kopii.
 - `src/lib/calc.ts` – harmonogram bloków, podpowiedzi ciężaru, objętość i rekordy.
 - `src/lib/restAudio.ts` – sygnały przerwy i timer na ekranie blokady.
+- `src/lib/screen.ts` – kiedy telefon ma nie gasnąć i kiedy przerwa przechodzi w ciemny ekran.
 - `scripts/icon.py` – ikona aplikacji: scena 3D i wszystkie rozmiary w `public/icons`.
 
 ### Baza danych

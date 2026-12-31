@@ -5,6 +5,7 @@ import { todayStr } from '../lib/calc';
 import { supabase, type SyncState } from '../lib/sync';
 import { Icon, NumInput, Seg, TopBar, toast, kgFmt } from '../components/ui';
 import { clearWall, setLook, setWallFromFile, useLook, type ThemePref } from '../lib/appearance';
+import { dimsRest, staysAwake } from '../lib/screen';
 import { unlockAudio } from '../lib/restAudio';
 import type { Session as AuthSession } from '@supabase/supabase-js';
 import type { AppData } from '../types';
@@ -119,7 +120,7 @@ export function Settings() {
   const setProfile = useStore((s) => s.setProfile);
   const replace = useStore((s) => s.replaceData);
   const pr = data.profile;
-  const awake = pr.keepAwake ?? !pr.lockPlayer;
+  const awake = staysAwake(pr); const dims = dimsRest(pr);
   const exportJson = () => {
     const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `forma-kopia-${new Date().toISOString().slice(0, 10)}.json`; a.click();
@@ -143,7 +144,8 @@ export function Settings() {
         <div className="bold">Trening i przerwy</div>
         <Toggle t="Dźwięk timera" d="Sygnał 3‑2‑1 i koniec przerwy. Gra razem z muzyką, na przykład ze Spotify (iPhone: wyłącz tryb cichy)." on={pr.sound} onClick={() => setProfile({ sound: !pr.sound })} />
         <Toggle t="Timer na ekranie blokady" d="Odliczanie w okienku odtwarzacza po zablokowaniu telefonu. Zatrzymuje Spotify i inną muzykę, bo iPhone mieści tam tylko jeden odtwarzacz." on={!!pr.lockPlayer} onClick={() => { unlockAudio(); setProfile({ lockPlayer: !pr.lockPlayer }); }} />
-        <Toggle t="Nie wygaszaj ekranu" d="Ekran świeci przez cały trening. Wyłącz, jeśli telefon ma gasnąć sam." on={awake} onClick={() => setProfile({ keepAwake: !awake })} />
+        <Toggle t="Nie wygaszaj ekranu" d="Telefon nie blokuje się sam w trakcie treningu. Wyłącz, jeśli ma gasnąć jak zwykle." on={awake} onClick={() => setProfile({ keepAwake: !awake })} />
+        <Toggle t="Ciemny ekran w przerwie" d="Po 10 sekundach bez dotykania zostaje samo odliczanie na czarnym tle. Na koniec przerwy ekran sam się rozjaśnia." on={dims} onClick={() => setProfile(dims ? { dimRest: false } : awake ? { dimRest: true } : { dimRest: true, keepAwake: true })} />
       </div>
       <div className="card mt12 stack">
         <div className="bold">Kopia zapasowa</div>
