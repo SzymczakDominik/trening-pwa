@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { PLANS, getPlan } from '../data/plans';
 import { useStore } from '../lib/store';
+import { supabase } from '../lib/sync';
 import { useNav } from '../nav';
 import { DAY_SHORT, fmtDate, mondayOf, todayStr, addDays } from '../lib/calc';
 import { Icon, Sheet, TopBar, toast } from '../components/ui';
@@ -142,6 +143,12 @@ export function Onboarding() {
         <Opt on={level === 'początkujący'} onClick={() => { setLevel('początkujący'); next(); }} t="Zaczynam / do roku" d="Uczę się techniki, ciężary rosną z tygodnia na tydzień" />
         <Opt on={level === 'średniozaawansowany'} onClick={() => { setLevel('średniozaawansowany'); next(); }} t="Ponad rok regularnie" d="Znam bóje, progres zwalnia, potrzebuję więcej objętości" />
       </Q>}
+      {step === 0 && supabase && (
+        <div className="mt24" style={{ textAlign: 'center' }}>
+          <button className="btn block" onClick={() => { pop(); push({ name: 'account' }); }}><Icon name="user" size={18} /> Mam już konto</button>
+          <p className="xs muted mt8">Zaloguj się, a wrócą Twój plan i treningi.</p>
+        </div>
+      )}
       {step === 1 && <Q title="Ile dni w tygodniu możesz trenować?">
         {[2, 3, 4].map((d) => <Opt key={d} on={days === d} onClick={() => { setDays(d); next(); }} t={`${d} dni`} d={d === 2 ? 'Minimum, które daje efekty' : d === 3 ? 'Złoty środek dla większości' : 'Więcej objętości, krótsze sesje'} />)}
       </Q>}

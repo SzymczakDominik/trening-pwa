@@ -33,7 +33,7 @@ export function MoreScreen({ sync }: { sync: SyncInfo }) {
         <Item icon="info" t="Jak działa progresja" d="RIR, podwójna progresja, bloki i odciążenie" onClick={() => push({ name: 'method' })} />
         <Item icon="dumbbell" t="Biblioteka planów" d="Zmień lub podejrzyj plany" onClick={() => push({ name: 'library' })} />
         <Item icon="edit" t="Ustawienia" d="Profil, timer przerw, dźwięki, kopia zapasowa" onClick={() => push({ name: 'settings' })} />
-        <Item icon="share" t="Zainstaluj na iPhonie" d="Ikona na ekranie początkowym" onClick={() => push({ name: 'install' })} />
+        <Item icon="share" t="Zainstaluj na iPhonie" d="Ikona na ekranie głównym" onClick={() => push({ name: 'install' })} />
       </div>
       <AppearanceCard />
       <p className="xs muted mt24" style={{ textAlign: 'center' }}>FORMA · v1.0 · dane zapisują się na urządzeniu{sync.auth?.user ? ' i w chmurze' : ''}</p>
@@ -181,9 +181,9 @@ export function Install() {
   return (
     <div className="screen">
       <TopBar title="Instalacja" onBack={pop} />
-      {standalone ? <div className="card">✅ Aplikacja jest już zainstalowana na ekranie początkowym.</div> : (
+      {standalone ? <div className="card">✅ Aplikacja jest już zainstalowana na ekranie głównym.</div> : (
         <div className="stack">
-          {['Otwórz tę stronę w Safari.', 'Stuknij przycisk Udostępnij (kwadrat ze strzałką w górę).', 'Przewiń i wybierz „Do ekranu początkowego”.', 'Zatwierdź „Dodaj”. Ikona FORMA pojawi się na pulpicie i otworzy się na pełnym ekranie, również offline.'].map((t, i) => (
+          {['Otwórz tę stronę w Safari.', 'Stuknij przycisk Udostępnij (kwadrat ze strzałką w górę). Jeśli go nie widać, jest w menu przy adresie strony.', 'Przewiń i wybierz „Do ekranu głównego”.', 'Zostaw włączone „Otwórz jako aplikację www” i stuknij „Dodaj”. Ikona FORMA pojawi się na pulpicie i otworzy się na pełnym ekranie, również offline.'].map((t, i) => (
             <div key={i} className="card row"><div className="badge">{i + 1}</div><div className="grow">{t}</div></div>
           ))}
         </div>
