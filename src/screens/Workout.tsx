@@ -11,6 +11,8 @@ import {
 } from '../lib/flow';
 import { nameOf, range, setLine, unitOf } from '../lib/format';
 import { unlockAudio } from '../lib/restAudio';
+import { setDimmed } from '../lib/appearance';
+import { dimsRest, staysAwake, watchDim } from '../lib/screen';
 import { Icon, NumInput, ReorderList, Ring, Sheet, bigFmt, plural, prFmt, setFmt, toast } from '../components/ui';
 import { ExImg } from '../components/ExImg';
 import { ExercisePicker } from './Editor';
@@ -34,7 +36,7 @@ function Elapsed() {
   return <>{active ? fmtClock((sessionEnd(active, Date.now()) - active.startedAt) / 1000) : ''}</>;
 }
 
-/** Ekran nie gaśnie w trakcie treningu (chyba że wyłączono to w ustawieniach albo działa timer na ekranie blokady). */
+/** Telefon nie blokuje się sam, gdy `on`. */
 function useWakeLock(on: boolean) {
   useEffect(() => {
     const wl = (navigator as unknown as { wakeLock?: { request: (t: string) => Promise<{ release: () => Promise<void> }> } }).wakeLock;
@@ -45,6 +47,35 @@ function useWakeLock(on: boolean) {
     req(); document.addEventListener('visibilitychange', vis);
     return () => { off = true; document.removeEventListener('visibilitychange', vis); lock?.release().catch(() => {}); };
   }, [on]);
+}
+
+/* ───────── ciemny ekran przerwy ───────── */
+function useDim(auto: boolean) {
+  const endsAt = useStore((s) => s.rest?.endsAt);
+  const [dim, setDim] = useState(false);
+  useEffect(() => { setDim(false); return endsAt ? watchDim(endsAt, auto, setDim) : undefined; }, [endsAt, auto]);
+  return [dim && !!endsAt, setDim] as const;
+}
+
+const FADE = 500;
+/** Rozjaśnianie trwa pół sekundy i przez ten czas ciemny ekran łapie dotknięcia, żeby nie trafiły w przycisk pod spodem. */
+function useFadeOut(on: boolean) {
+  const [shown, setShown] = useState(on);
+  useEffect(() => { if (on) { setShown(true); return; } const t = window.setTimeout(() => setShown(false), FADE); return () => window.clearTimeout(t); }, [on]);
+  return on || shown;
+}
+
+/** Na ekranie OLED czarne piksele nie świecą, więc świeci tylko odliczanie. */
+function DarkScreen({ out, next, onTap }: { out: boolean; next?: Spot; onTap: () => void }) {
+  const { over, text } = useRestClock();
+  useEffect(() => { setDimmed(true); return () => setDimmed(false); }, []);
+  return (
+    <button className={`darkrest ${over ? 'end' : ''} ${out ? 'out' : ''}`} style={{ transitionDuration: `${FADE}ms` }} onClick={onTap}>
+      <b style={{ fontSize: `min(${Math.min(33, 138 / text.length)}vw, 168px)` }}>{text}</b>
+      <span>{over && <i>Czas minął</i>}{next ? <><strong>{nameOf(next.entry)}</strong>{setLine(next.entry, next.set)}</> : 'Wszystkie serie zrobione'}</span>
+      <small>Dotknij, aby rozjaśnić</small>
+    </button>
+  );
 }
 
 /* ───────── pasek przerwy poza ekranem treningu ───────── */
@@ -83,6 +114,7 @@ export function Workout() {
   const finish = useStore((s) => s.finishActive);
   const discard = useStore((s) => s.discardActive);
   const { pop, push } = useNav();
+  const onTop = useNav((s) => s.stack[s.stack.length - 1]?.name === 'workout');
   const [picker, setPicker] = useState<null | { swap?: string }>(null);
   const [swap, setSwap] = useState<null | { uid: string; id: string }>(null);
   const [menu, setMenu] = useState<string | null>(null);
@@ -90,7 +122,10 @@ export function Workout() {
   const [ending, setEnding] = useState(false);
   const pressed = useRef(0);
   const zeroOk = useRef('');
-  useWakeLock(!!active && (data.profile.keepAwake ?? !data.profile.lockPlayer));
+  const busy = !!picker || !!swap || !!menu || overview || ending;
+  const [dim, setDim] = useDim(dimsRest(data.profile) && onTop && !busy);
+  const dark = useFadeOut(dim);
+  useWakeLock(!!active && (staysAwake(data.profile) || dim));
 
   if (!active) {
     return <div className="screen"><div className="empty">Brak aktywnego treningu.</div><button className="btn block" onClick={pop}>Wróć</button></div>;
@@ -193,7 +228,10 @@ export function Workout() {
 
       <div className="player-cta">
         {showRest ? (
-          <SkipButton onClick={main(clearRest)} />
+          <div className="ctarow">
+            <button className="btn lg timerbtn" aria-label="Przygaś ekran" onClick={() => setDim(true)}><Icon name="moon" size={22} /><span>Przygaś</span></button>
+            <SkipButton onClick={main(clearRest)} />
+          </div>
         ) : (
           <>
             {rest && <RestStrip />}
@@ -281,6 +319,8 @@ export function Workout() {
       </Sheet>
 
       <ExercisePicker open={!!picker} onClose={() => setPicker(null)} title={picker?.swap ? 'Zamień ćwiczenie' : 'Dodaj ćwiczenie'} onPick={pick} />
+
+      {dark && <DarkScreen out={!dim} next={next} onTap={() => setDim(false)} />}
 
       {ending && <FinishSheet allDone={!next} onClose={() => setEnding(false)}
         onMore={(uid) => { setEnding(false); unlockAudio(); act((q, now) => { addSet(q, uid); startRest(q, now); }); }}
@@ -382,7 +422,7 @@ function WorkForm({ spot, editing, compact, position, onSet, onAdd, onUndo, onCh
 /* ───────── przerwa ───────── */
 function SkipButton({ onClick }: { onClick: () => void }) {
   const { over } = useRestClock();
-  return <button className={`btn lg block ${over ? 'primary shine' : 'violet'}`} onClick={onClick}>{over ? 'Zaczynam' : 'Pomiń przerwę'} <Icon name="right" /></button>;
+  return <button className={`btn lg grow ${over ? 'primary shine' : 'violet'}`} onClick={onClick}>{over ? 'Zaczynam' : 'Pomiń przerwę'} <Icon name="right" /></button>;
 }
 
 /** Zwinięta przerwa nad głównym przyciskiem: widoczna, gdy w jej trakcie poprawiasz serię albo oglądasz ćwiczenie. */
@@ -418,7 +458,7 @@ function RestScreen({ f, onEdit, onUndo, onForm, onAdd }: { f: Flow; onEdit: (ui
         {between && <div className="small muted" style={{ fontWeight: 500, marginTop: 2 }}>{nameOf(from!)} · {from!.sets.length} {plural(from!.sets.length, 'seria', 'serie', 'serii')}</div>}
       </div>
       <Ring value={done} size={between ? 172 : 196} stroke={12} color={over ? 'var(--accent)' : 'var(--violet)'}>
-        <div className="bigtime" style={{ color: over ? 'var(--accent-text)' : undefined }}>{text}</div>
+        <div className="bigtime" style={{ color: over ? 'var(--accent-text)' : undefined, fontSize: Math.min(60, 250 / text.length) }}>{text}</div>
         <div className="xs muted mt8">{over ? 'ponad plan' : 'przerwa'}</div>
       </Ring>
       <div className="grid3" style={{ width: '100%', gap: 8 }}>

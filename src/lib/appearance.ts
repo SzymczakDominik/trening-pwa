@@ -22,7 +22,14 @@ export function applyLook(look: Look = loadLook(), wall: string | undefined = lo
   r.dataset.glass = look.glass ? 'on' : 'off';
   r.style.setProperty('--wall-img', wall ? `url(${wall})` : 'none');
   r.dataset.wall = wall ? 'on' : 'off';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isDark ? '#0e0f12' : '#f2f3f7');
+  setDimmed(r.dataset.dim === 'on');
+}
+
+/** Na czas ciemnego ekranu przerwy czarne jest też tło pod aplikacją i pasek systemowy. */
+export function setDimmed(on: boolean) {
+  const r = document.documentElement;
+  r.dataset.dim = on ? 'on' : 'off';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', on ? '#000000' : r.dataset.theme === 'dark' ? '#0e0f12' : '#f2f3f7');
 }
 
 let listeners: (() => void)[] = [];

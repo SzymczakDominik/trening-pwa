@@ -224,12 +224,27 @@ label.field.left > span { text-align: left; }
 .player .ex.hero16 { max-height: 15vh; }
 .player .herolow .ex.hero16 { max-height: 12vh; }
 .ctarow { display: flex; gap: 10px; }
-.ctarow .btn.lg { min-width: 0; }
+.ctarow .btn.lg { min-width: 0; padding: 0 14px; }
 .timerbtn { flex-direction: column; gap: 1px; padding: 0 14px; font-size: 12px !important; line-height: 1.2; background: var(--surface2); }
 .reststrip { display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 10px; border-radius: 18px; background: var(--surface2); border: 1px solid var(--line2); }
 .reststrip.end { border-color: var(--accent); }
 .donecard { width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 10px 12px; text-align: left; }
 .restwrap { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding-top: 6px; }
+/* ciemny ekran przerwy: czarne tło i przygaszone cyfry, tak samo w jasnym i ciemnym motywie */
+:root[data-dim="on"], :root[data-dim="on"] body { background: #000; }
+.darkrest {
+  position: fixed; inset: 0; z-index: 60; width: 100%; padding: calc(var(--safe-top) + 24px) 24px calc(var(--safe-bottom) + 28px);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: #000; color: #858a94; text-align: center;
+  animation: darkin .5s; transition: opacity ease;
+}
+.darkrest.out { opacity: 0; }
+@keyframes darkin { from { opacity: 0; } }
+.darkrest b { font-family: var(--display); font-weight: 500; letter-spacing: -.045em; font-variant-numeric: tabular-nums; line-height: 1; color: #a2a7b1; }
+.darkrest span { font-size: 15px; line-height: 1.4; }
+.darkrest strong { display: block; font-size: 18px; font-weight: 600; color: #a2a7b1; }
+.darkrest i { display: block; font-style: normal; font-weight: 600; margin-bottom: 6px; }
+.darkrest small { position: absolute; bottom: calc(var(--safe-bottom) + 28px); font-size: 13px; }
+.darkrest.end b, .darkrest.end i { color: rgba(var(--accent-rgb),.72); }
 .bigtime { font-family: var(--display); font-size: 60px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1; }
 .nextcard { width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 12px; display: flex; align-items: center; gap: 14px; text-align: left; }
 .restbar {
