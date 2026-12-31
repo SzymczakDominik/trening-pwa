@@ -2,9 +2,9 @@
 Ikona aplikacji: scena 3D (Blender Cycles) i komplet plików do public/icons.
 
 Uruchomienie (Blender instaluje się jako biblioteka, ok. 2 min liczenia na 4 rdzeniach):
-  uv run --python 3.13 --with bpy==5.3.1 --with pillow --with numpy python scripts/icon.py ciemna
+  uv run --python 3.13 --with bpy==5.3.1 --with pillow --with numpy python scripts/icon.py granatowa
 
-Wersje: ciemna, jasna, litera. Drugi argument to katalog wynikowy, trzeci to bok obrazu (np. 300 = podgląd w 5 s).
+Wersje: granatowa (używana w aplikacji), ciemna, jasna, litera. Drugi argument to katalog wynikowy, trzeci to bok obrazu (np. 300 = podgląd w 5 s).
 
 Zasady, których pilnuje układ:
 - obraz jest pełnym kwadratem bez zaokrągleń i przezroczystości, bo rogi przycina system (zaokrąglony plik
@@ -40,6 +40,10 @@ LOOKS = {
         shape='hantel', bg=[(0, '#e6f8e2'), (1, '#ffffff')], glow=[(1.05, 1.05, 1.5, '#e3deff', .75), (-1.05, -1.05, 1.8, '#cbf890', .8)],
         world=('#ffffff', 1.0), exposure=.14, light=dict(key=9, rim=6, fill=190, low=2),
         mats=[([(0, '#008f3c'), (.55, '#1cbb2f'), (1, '#93e52c')], .50, .06, '#2f8f42', .30, .3, 1.28), ([(0, '#0a9c48'), (1, '#4fce35')], .55, .05, '#3f9a50', .30, .3, 1.28), ([(0, '#04351a'), (1, '#0a5c2a')], 0, .02, '#3f8f54', .28, .12, 1.25)]),
+    'granatowa': dict(
+        shape='hantel', bg=[(0, '#e6f8e2'), (1, '#ffffff')], glow=[(1.05, 1.05, 1.5, '#e3deff', .75), (-1.05, -1.05, 1.8, '#cbf890', .8)],
+        world=('#ffffff', 1.0), exposure=.14, light=dict(key=12, rim=8, fill=190, low=3), clear=True,
+        mats=[([(0, '#081238'), (.55, '#0e1e58'), (1, '#18327a')], .50, .10, '#52639a', .24), ([(0, '#11225a'), (1, '#1f3c86')], .62, .09, '#7483b4', .24), ([(0, '#050b22'), (1, '#0c1840')], 0, .02, '#5a6a9c', .28, .6)]),
     'litera': dict(
         shape='litera', bg=[(0, '#3a2ec0'), (1, '#8577ff')], glow=[(1.0, 1.05, 1.5, '#d3c6ff', .55), (-1.0, -1.0, 1.4, '#1c1470', .55)],
         world=('#cfd2ff', .7), exposure=0, light=dict(key=10, rim=6, fill=170),
@@ -124,13 +128,13 @@ def softbox(loc, w, h, power, color='#ffffff'):
     for k, c in enumerate([(0, 0), (1, 0), (1, 1), (0, 1)]): uv.data[k].uv = c
     me.materials.append(n.mat); o = add('sb', me, loc); aim(o, (0, 0, .3), 'Z'); o.visible_camera = o.visible_shadow = o.visible_diffuse = False
 
-def lamp(loc, size, power):
-    l = bpy.data.lights.new('l', 'AREA'); l.energy = power; l.size = size; l.specular_factor = 0; o = add('l', l, loc); aim(o, (0, 0, 0), '-Z'); o.visible_camera = False
+def lamp(loc, size, power, clear):
+    l = bpy.data.lights.new('l', 'AREA'); l.energy = power; l.size = size; o = add('l', l, loc); aim(o, (0, 0, 0), '-Z'); o.visible_camera = False; o.visible_glossy = not clear
 
-def lights(letter, key, rim, fill, rimcol='#ffffff', low=2.5):
+def lights(letter, clear, key, rim, fill, rimcol='#ffffff', low=2.5):
     at = lambda az, h: (4.2 * math.cos(math.radians(az)), 4.2 * math.sin(math.radians(az)), h)
     softbox(at(108 if letter else 128, 1.7), 6, 1.3, key); softbox(at(40, 1.25), 6.5, 1, rim, rimcol); softbox(at(250 if letter else 220, .9), 6, .7, low); softbox((-.6, 3, 4.4), 4.2, 1.7, 1.4)
-    lamp((-1.3, 3, 4.4), 1.7, fill); lamp((0, 0, 7), 6, fill * .6)
+    lamp((-1.3, 3, 4.4), 1.7, fill, clear); lamp((0, 0, 7), 6, fill * .6, clear)
 
 def render(name, size, path):
     k = LOOKS[name]; bpy.ops.wm.read_factory_settings(use_empty=True); s = bpy.context.scene; s.render.engine = 'CYCLES'; c = s.cycles
@@ -138,10 +142,13 @@ def render(name, size, path):
     c.max_bounces = 24; c.transmission_bounces = 20; c.glossy_bounces = 8; c.transparent_max_bounces = 24; c.caustics_reflective = c.caustics_refractive = False; c.sample_clamp_indirect = 6; c.blur_glossy = .3
     r = s.render; r.resolution_x = r.resolution_y = size; r.image_settings.file_format = 'PNG'; r.image_settings.color_mode = 'RGB'; r.image_settings.color_depth = '16'; r.filepath = path
     s.view_settings.view_transform = 'Khronos PBR Neutral'; s.view_settings.exposure = k['exposure']
-    w = s.world = bpy.data.worlds.new('w'); w.use_nodes = True; t = w.node_tree; t.nodes.clear(); b = t.nodes.new('ShaderNodeBackground'); b.inputs[0].default_value = rgb(k['world'][0]); b.inputs[1].default_value = k['world'][1]; t.links.new(b.outputs[0], t.nodes.new('ShaderNodeOutputWorld').inputs[0])
+    w = s.world = bpy.data.worlds.new('w'); w.use_nodes = True; t = w.node_tree; t.nodes.clear(); b = t.nodes.new('ShaderNodeBackground'); b.inputs[0].default_value = rgb(k['world'][0]); t.links.new(b.outputs[0], t.nodes.new('ShaderNodeOutputWorld').inputs[0])
+    clear = k.get('clear', False)  # ciemne szkło nie odbija nieba ani lampy nad sceną, bo wyglądałoby na zamglone
+    ray = t.nodes.new('ShaderNodeLightPath'); mr = t.nodes.new('ShaderNodeMapRange'); mr.inputs[3].default_value = k['world'][1]; mr.inputs[4].default_value = 0 if clear else k['world'][1]
+    t.links.new(ray.outputs['Is Glossy Ray'], mr.inputs[0]); t.links.new(mr.outputs[0], b.inputs[1])
     backdrop(k['bg'], k['glow']); mats = [glass(*m) for m in k['mats']]; rot, layers = SHAPES[k['shape']]
     for m, w_, h, rad, x, y, z, th, bev in layers: slab(rrect(w_, h, rad, x, y), z, th, bev, mats[m], rot)
-    lights(k['shape'] == 'litera', **k['light'])
+    lights(k['shape'] == 'litera', clear, **k['light'])
     cam = bpy.data.cameras.new('c'); cam.type = 'ORTHO'; cam.ortho_scale = 2 / SCALE; s.camera = add('c', cam, (0, 0, 10)); bpy.ops.render.render(write_still=True)
 
 # ───────── pliki ─────────
@@ -171,5 +178,5 @@ def favicon(name):
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs>{defs}</defs><rect width="512" height="512" rx="116" fill="url(#b)"/><rect width="512" height="512" rx="116" fill="url(#g)"/><g transform="rotate({-rot} 256 256)">{body}</g></svg>\n'
 
 if __name__ == '__main__':
-    name = sys.argv[1] if len(sys.argv) > 1 else 'ciemna'; out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(__file__), '..', 'public', 'icons'); size = int(sys.argv[3]) if len(sys.argv) > 3 else 1024
+    name = sys.argv[1] if len(sys.argv) > 1 else 'granatowa'; out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(__file__), '..', 'public', 'icons'); size = int(sys.argv[3]) if len(sys.argv) > 3 else 1024
     t = time.time(); master = os.path.join('/tmp', f'ikona-{name}-{size}.png'); render(name, size, master); export(master, out); open(os.path.join(out, 'favicon.svg'), 'w').write(favicon(name)); print('gotowe:', name, f'{time.time() - t:.0f} s', master, '→', out)
