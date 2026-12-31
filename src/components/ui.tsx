@@ -5,8 +5,11 @@ import {
   Cloud, Dumbbell,  Ellipsis, Flame, House, Info, List, Minus, Pencil, Play, Plus, Search, Share, SkipForward, Timer, Trash2, Trophy, User, Wrench, X,
   PersonStanding, Utensils, ScanBarcode, Droplet, Scale, Bookmark, Copy, Zap, Target, Mic, Lock, Undo2, RotateCcw, Footprints,
 } from 'lucide-react';
-import { getExercise, measureOf, ownWeight } from '../data/exercises';
+import { getExercise, ownWeight } from '../data/exercises';
+import { loadFmt, setFmt } from '../lib/format';
 import type { PR } from '../lib/calc';
+
+export { loadFmt, setFmt };
 
 const ICONS: Record<string, typeof Check> = {
   home: House, plan: ClipboardList, cal: CalendarDays, chart: ChartNoAxesColumn, more: Ellipsis, back: ChevronLeft, close: X,
@@ -174,19 +177,8 @@ export function CountUp({ value, format = (n: number) => String(Math.round(n)) }
 }
 
 export const kgFmt = (n: number) => (Math.round(n * 10) / 10).toLocaleString('pl-PL');
-/** Ciężar na sztandze czy hantlach dokładnie tak, jak go wpisano (krok bywa 1,25 kg). */
-export const loadFmt = (n: number) => n.toLocaleString('pl-PL', { maximumFractionDigits: 2 });
 export const bigFmt = (n: number) => n >= 10000 ? `${(n / 1000).toLocaleString('pl-PL', { maximumFractionDigits: 1 })} t` : `${Math.round(n).toLocaleString('pl-PL')} kg`;
 
-/** Seria słownie, zależnie od ćwiczenia: „60 kg × 10”, „12 powt.”, „+5 kg × 8”, „45 s”, „20 kg · 40 m”. */
-export function setFmt(exId: string, s: { kg: number; reps: number }, short = false): string {
-  const ex = getExercise(exId); const m = measureOf(ex); const kg = loadFmt(s.kg);
-  if (m !== 'reps') { const u = `${s.reps} ${m === 'sec' ? 's' : 'm'}`; return s.kg ? (short ? `${kg}/${u}` : `${kg} kg · ${u}`) : u; }
-  const own = ownWeight(ex);
-  if (own && !s.kg) return short ? `${s.reps}×` : `${s.reps} powt.`;
-  const plus = own ? '+' : '';
-  return short ? `${plus}${kg}×${s.reps}` : `${plus}${kg} kg × ${s.reps}`;
-}
 /** Rekord słownie: „62,5 kg”, „60 kg × 10”, „50 s”. Z `was` – poprzedni najlepszy wynik. */
 export function prFmt(p: PR, was = false): string {
   if (p.type === 'set') return setFmt(p.exId, was ? p.was : p.set);

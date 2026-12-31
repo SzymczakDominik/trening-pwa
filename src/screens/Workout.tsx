@@ -3,24 +3,18 @@ import { motion } from 'motion/react';
 import confetti from 'canvas-confetti';
 import { defaultPlan, liveSessions, plannedEntry, useStore } from '../lib/store';
 import { useNav } from '../nav';
-import { getExercise, measureOf, ownWeight, type Measure } from '../data/exercises';
+import { getExercise, measureOf, ownWeight } from '../data/exercises';
 import { findPRs, fmtClock, fmtDuration, fmtShort, historyFor, markDeload, sessionSets, sessionVolume, workSets } from '../lib/calc';
 import {
   addEntry, addSet, betweenExercises, completeSet, current, doneEditing, editSet, endExercise, goTo, isOpen, lastDone, moveEntry, nextUp,
   removeEntry, removeSet, reorder, restartRest, restLeft, sessionEnd, startRest, swapEntry, undoSet, type Flow, type Spot,
 } from '../lib/flow';
+import { nameOf, range, setLine, unitOf } from '../lib/format';
 import { unlockAudio } from '../lib/restAudio';
 import { Icon, NumInput, ReorderList, Ring, Sheet, bigFmt, plural, prFmt, setFmt, toast } from '../components/ui';
 import { ExImg } from '../components/ExImg';
 import { ExercisePicker } from './Editor';
 import type { EntryLog, SetLog } from '../types';
-
-const UNIT: Record<Measure, { label: string; short: string; step: number }> = {
-  reps: { label: 'Powtórzenia', short: 'powt.', step: 1 }, sec: { label: 'Sekundy', short: 's', step: 5 }, m: { label: 'Metry', short: 'm', step: 5 },
-};
-const unitOf = (exId: string) => UNIT[measureOf(getExercise(exId))];
-const range = (e: EntryLog) => (e.plan ? `${e.plan.repMin === e.plan.repMax ? e.plan.repMin : `${e.plan.repMin}–${e.plan.repMax}`} ${unitOf(e.exId).short}` : '');
-const nameOf = (e: EntryLog) => getExercise(e.exId).name;
 
 /* ───────── zegary (osobne komponenty, żeby tykanie nie przerysowywało całego treningu) ───────── */
 function useTick(ms: number, on = true) {
@@ -417,7 +411,6 @@ function RestScreen({ f, onEdit, onUndo, onForm, onAdd }: { f: Flow; onEdit: (ui
   const set = from?.sets[rest.from!.set];
   const between = betweenExercises(f);
   const next = nextUp(f);
-  const ns = next?.entry.sets[next.set];
   return (
     <div className="restwrap">
       <div className="bold" style={{ fontFamily: 'var(--display)', fontSize: 20, color: between || over ? 'var(--accent-text)' : undefined }}>
@@ -448,13 +441,13 @@ function RestScreen({ f, onEdit, onUndo, onForm, onAdd }: { f: Flow; onEdit: (ui
         </div>
       )}
 
-      {next && ns ? (
+      {next ? (
         <button className="nextcard" onClick={onForm}>
           <ExImg id={next.entry.exId} size="sq" />
           <div className="grow">
             <div className="xs muted bold" style={{ letterSpacing: '.07em', textTransform: 'uppercase' }}>{between ? 'Następne ćwiczenie' : 'Następna seria'}</div>
             <div className="bold" style={{ lineHeight: 1.25, marginTop: 2 }}>{nameOf(next.entry)}</div>
-            <div className="small muted" style={{ marginTop: 3 }}>Seria {next.set + 1} z {next.entry.sets.length}{ns.kg ? ` · ${setFmt(next.entry.exId, ns)}` : range(next.entry) && ` · ${range(next.entry)}`}</div>
+            <div className="small muted" style={{ marginTop: 3 }}>{setLine(next.entry, next.set)}</div>
           </div>
           <Icon name="right" />
         </button>
