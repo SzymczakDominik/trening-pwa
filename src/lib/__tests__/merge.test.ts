@@ -21,12 +21,12 @@ const train = () => { S().startSession(S().data.program!.blocks[0].workouts[0], 
 let phone: Device; let mine: string;
 beforeEach(() => {
   vi.useFakeTimers(); now = Date.UTC(2026, 11, 1); cloud = null; phone = device();
-  on(phone, () => { plan(); S().setProfile({ sex: 'k', age: 30, height: 170, lockTimer: true }); train(); }); sync(phone); mine = phone.data.program!.id;
+  on(phone, () => { plan(); S().setProfile({ sex: 'k', age: 30, height: 170, lockPlayer: true }); train(); }); sync(phone); mine = phone.data.program!.id;
 });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('logowanie w świeżo dodanej aplikacji', () => {
-  const intact = (d: AppData | null) => { expect(d?.program?.id).toBe(mine); expect(d?.sessions).toHaveLength(1); expect(d?.profile).toMatchObject({ sex: 'k', age: 30, height: 170, lockTimer: true }); };
+  const intact = (d: AppData | null) => { expect(d?.program?.id).toBe(mine); expect(d?.sessions).toHaveLength(1); expect(d?.profile).toMatchObject({ sex: 'k', age: 30, height: 170, lockPlayer: true }); };
   it('bez żadnych zmian bierze wszystko z konta', () => { const n = device(); sync(n); intact(n.data); intact(cloud); });
   it('odpowiedzi na pytania o poziom i cel nie kasują planu ani profilu z konta', () => {
     const n = device(); on(n, () => S().setProfile({ level: 'początkujący', goal: 'siła' })); sync(n); intact(n.data); intact(cloud); sync(phone); intact(phone.data);

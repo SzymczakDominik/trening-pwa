@@ -5,11 +5,11 @@ import { nameOf, setLine } from './format';
 /**
  * Dźwięk przerwy. Dwie drogi:
  *
- * 1. Web Audio – krótkie sygnały, gdy aplikacja jest na ekranie. Nie przerywa muzyki, ale iOS usypia je
- *    po zablokowaniu telefonu.
+ * 1. Web Audio – krótkie sygnały, gdy aplikacja jest na ekranie. Grają razem z muzyką z innych aplikacji
+ *    (sesja „ambient”), ale iOS usypia je po zablokowaniu telefonu.
  * 2. Odtwarzacz (<audio> + Media Session) – ścieżka z ciszą i sygnałem na końcu. iOS pozwala jej grać przy
- *    zablokowanym ekranie i pokazuje ją na ekranie blokady z odliczaniem. To jedyny sposób na działający timer
- *    w tle bez aplikacji natywnej (aplikacje webowe nie mają widżetów ani zaplanowanych powiadomień).
+ *    zablokowanym ekranie i pokazuje ją na ekranie blokady z odliczaniem. Wymaga sesji „playback”, a ta zawsze
+ *    zatrzymuje Spotify i inną muzykę, bo Safari nie daje jej opcji mieszania. Dlatego działa tylko na życzenie.
  */
 
 /* ───────── 1. sygnały w aplikacji ───────── */
@@ -22,14 +22,15 @@ export function unlockAudio() {
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
   } catch { /* brak audio */ }
 }
-export function beep(freq = 880, ms = 180, times = 1) {
+/** Krótkie tony jeden po drugim; `vol` 0–1, bo sygnał musi się przebić przez muzykę. */
+function beep(tones: number[], ms: number, vol: number) {
   if (!ctx || !useStore.getState().data.profile.sound) return;
   if (ctx.state !== 'running') ctx.resume().catch(() => {});
-  for (let i = 0; i < times; i++) {
+  for (const [i, freq] of tones.entries()) {
     const o = ctx.createOscillator(); const g = ctx.createGain();
     o.type = 'sine'; o.frequency.value = freq; o.connect(g); g.connect(ctx.destination);
     const t = ctx.currentTime + i * (ms / 1000 + 0.08);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
     o.start(t); o.stop(t + ms / 1000 + 0.02);
   }
   try { navigator.vibrate?.([200, 100, 200]); } catch { /* iOS nie obsługuje */ }
@@ -69,7 +70,8 @@ let track: { len: number; sound: boolean; url: string } | null = null;
 let playing: number | null = null; // `endsAt` przerwy, którą teraz gramy
 
 const ms = () => ('mediaSession' in navigator ? navigator.mediaSession : null);
-const setSession = (type: 'playback' | 'auto') => { try { const a = (navigator as unknown as { audioSession?: { type: string } }).audioSession; if (a && a.type !== type) a.type = type; } catch { /* starszy iOS */ } };
+/** „ambient” miesza się z muzyką z innych aplikacji, „playback” ją zatrzymuje, ale gra przy zablokowanym ekranie. */
+const setSession = (type: 'playback' | 'ambient') => { try { const a = (navigator as unknown as { audioSession?: { type: string } }).audioSession; if (a && a.type !== type) a.type = type; } catch { /* starszy iOS */ } };
 
 /** Czy sygnał końca przerwy zagra odtwarzacz (wtedy Web Audio milczy, żeby nie było go słychać podwójnie)? */
 export const lockAudioOn = () => !!el && playing != null && !el.paused;
@@ -130,14 +132,22 @@ function stop() {
   playing = null; described = '';
   el?.pause();
   const m = ms(); if (m) { m.playbackState = 'none'; m.metadata = null; controls(false); }
-  setSession('auto');
+  setSession('ambient');
+}
+
+/** Zwalnia odtwarzacz: dopóki istnieje, iPhone może trzymać dla niego miejsce na ekranie blokady zamiast dla muzyki. */
+function release() {
+  if (!el) return;
+  el.removeAttribute('src'); el.load(); el = null;
+  if (track) URL.revokeObjectURL(track.url);
+  track = null;
 }
 
 /** Dopasowuje odtwarzacz do stanu przerwy: start, przesunięcie po „±15 s”, zatrzymanie. */
 function sync(resume = false) {
   const { rest, data: { profile }, active } = useStore.getState();
   const left = rest ? restLeft(rest, Date.now()) : 0;
-  if (!rest || !active || !profile.lockTimer) { stop(); return; }
+  if (!rest || !active || !profile.lockPlayer) { stop(); return; }
   if (left <= 0.3) {
     if (playing == null || !el || !track) return;
     if (left < -TAIL) stop(); // dawno po czasie
@@ -160,6 +170,7 @@ function sync(resume = false) {
 let ready = false;
 export function initRestAudio() {
   if (ready) return; ready = true;
+  setSession('ambient');
   let said = -1; let timer: number | undefined; let last: RestTimer | undefined = useStore.getState().rest;
 
   const tick = () => {
@@ -169,8 +180,8 @@ export function initRestAudio() {
     if (s === said) return;
     said = s;
     if (lockAudioOn() || document.visibilityState !== 'visible') return;
-    if (s >= 1) beep(660, 90);
-    else if (left > -2) beep(990, 260, 2); // po powrocie do aplikacji długo po czasie nie piszczymy
+    if (s >= 1) beep([660], 90, 0.45);
+    else if (left > -2) beep([990, 990, 1320], 260, 0.8); // po powrocie do aplikacji długo po czasie nie piszczymy
   };
   const watch = (on: boolean) => { window.clearInterval(timer); timer = on ? window.setInterval(tick, 200) : undefined; if (!on) said = -1; };
   watch(!!last);
@@ -178,7 +189,7 @@ export function initRestAudio() {
   // subskrypcja działa synchronicznie, jeszcze w trakcie dotknięcia – tego wymaga iOS, żeby pozwolić na dźwięk
   useStore.subscribe((s, p) => {
     if (s.rest !== p.rest) { if (!!s.rest !== !!last) watch(!!s.rest); last = s.rest; sync(); }
-    else if (s.data.profile.lockTimer !== p.data.profile.lockTimer || s.data.profile.sound !== p.data.profile.sound) { stop(); sync(); }
+    else if (s.data.profile.lockPlayer !== p.data.profile.lockPlayer || s.data.profile.sound !== p.data.profile.sound) { stop(); if (!s.data.profile.lockPlayer) release(); sync(); }
     else if (playing != null && (s.active !== p.active || s.cursor !== p.cursor)) describe();
   });
   // po ponownym otwarciu aplikacji dźwięk odblokowuje pierwsze dowolne dotknięcie
