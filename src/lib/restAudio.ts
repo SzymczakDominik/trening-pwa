@@ -1,6 +1,6 @@
 import { useStore } from './store';
-import { nextUp, restLeft, type RestTimer } from './flow';
-import { getExercise } from '../data/exercises';
+import { nextUp, restLeft, type Flow, type RestTimer } from './flow';
+import { nameOf, setLine } from './format';
 
 /**
  * Dźwięk przerwy. Dwie drogi:
@@ -88,17 +88,22 @@ function load(len: number, sound: boolean) {
   el.src = track.url;
 }
 
+/** Dwie linie w odtwarzaczu. iPhone mieści w każdej ok. 26 znaków, dlatego nazwa ćwiczenia i seria są osobno. */
+export function lockText(f: Pick<Flow, 'active' | 'cursor'>, over = false): { title: string; artist: string } {
+  const n = nextUp(f);
+  if (!n) return { title: over ? 'Koniec przerwy' : f.active.workoutName, artist: over ? f.active.workoutName : 'Przerwa' };
+  return over ? { title: 'Koniec przerwy, zaczynaj!', artist: nameOf(n.entry) } : { title: nameOf(n.entry), artist: setLine(n.entry, n.set) };
+}
+
 let described = '';
 function describe(over = false) {
   const m = ms(); const { active, cursor, rest } = useStore.getState();
   if (!m || !active || typeof MediaMetadata === 'undefined') return;
-  const n = nextUp({ active, cursor });
-  const next = n ? `${getExercise(n.entry.exId).name} · seria ${n.set + 1} z ${n.entry.sets.length}` : active.workoutName;
-  const title = over ? 'Koniec przerwy, zaczynaj!' : next;
-  const artist = over ? next : 'Przerwa';
+  const { title, artist } = lockText({ active, cursor }, over);
   if (described !== title + artist) {
     described = title + artist;
-    const icon = new URL(`${import.meta.env.BASE_URL}icons/icon-512.png`, location.href).href;
+    // pełny kwadrat bez przezroczystości: rogi zaokrągla system, a przezroczyste wypełniłby bielą
+    const icon = new URL(`${import.meta.env.BASE_URL}icons/icon-full-512.png`, location.href).href;
     m.metadata = new MediaMetadata({ title, artist, album: 'FORMA', artwork: [{ src: icon, sizes: '512x512', type: 'image/png' }] });
   }
   if (rest && !over) {
@@ -114,8 +119,9 @@ function controls(on: boolean) {
   const adjust = (d: number) => useStore.getState().adjustRest(d);
   set('play', () => sync(true));
   set('pause', () => { el?.pause(); m.playbackState = 'paused'; });
-  set('seekbackward', () => adjust(15)); // cofnięcie = więcej odpoczynku
-  set('seekforward', () => adjust(-15));
+  // iPhone rysuje na tych przyciskach „10”, więc przesuwają przerwę dokładnie o tyle; cofnięcie = więcej odpoczynku
+  set('seekbackward', (d) => adjust(d.seekOffset || 10));
+  set('seekforward', (d) => adjust(-(d.seekOffset || 10)));
   set('seekto', (d) => { const r = useStore.getState().rest; if (r && d.seekTime != null) adjust(Math.round(r.total - d.seekTime - restLeft(r, Date.now()))); });
 }
 

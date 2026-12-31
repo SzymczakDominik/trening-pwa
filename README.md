@@ -37,6 +37,7 @@ Konfiguracja Supabase w `.env.production` (`VITE_SUPABASE_URL`, `VITE_SUPABASE_A
 - `src/lib/flow.ts` – przebieg treningu jako czyste funkcje. To, co jest „teraz” i „następne”, wynika z odhaczonych serii i kolejności na liście, a nie z zapamiętanej kopii.
 - `src/lib/calc.ts` – harmonogram bloków, podpowiedzi ciężaru, objętość i rekordy.
 - `src/lib/restAudio.ts` – sygnały przerwy i timer na ekranie blokady.
+- `scripts/icon.py` – ikona aplikacji: scena 3D i wszystkie rozmiary w `public/icons`.
 
 ### Baza danych
 
